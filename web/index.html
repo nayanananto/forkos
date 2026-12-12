@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#211e1a">
+  <title>ForkOS · Incident console</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to incident console</a>
+  <header class="topbar">
+    <div class="page-width topbar-content">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>ForkOS</span>
+        <span id="workspace-environment" class="brand-context">Incident lab</span>
+      </div>
+      <span id="engine-state" class="engine-state" data-tone="neutral">
+        <span class="indicator" aria-hidden="true"></span>
+        <span id="engine-label">Connecting</span>
+      </span>
+      <a id="export-link" class="button button-export" aria-disabled="true">
+        <span class="download-mark" aria-hidden="true">↓</span> Export log
+      </a>
+    </div>
+  </header>
+
+  <main id="main" class="page-width">
+    <section class="intro" aria-labelledby="page-heading">
+      <h1 id="page-heading">Incident console</h1>
+      <p>Monitor background jobs, inject an incident and follow its recovery.</p>
+    </section>
+
+    <section class="panel live-panel" aria-labelledby="live-heading">
+      <header class="panel-heading live-heading">
+        <div>
+          <h2 id="live-heading" tabindex="-1">Live workspace</h2>
+          <p class="panel-meta">Scheduler tick <code id="scheduler-tick">—</code></p>
+          <p id="guest-detail" class="panel-meta">Waiting for workspace details…</p>
+        </div>
+        <div class="live-status">
+          <div class="live-status-copy" role="status" aria-atomic="true">
+            <span id="live-state" class="badge" data-tone="neutral">Connecting</span>
+            <span id="live-state-detail"></span>
+          </div>
+          <button id="live-open" class="text-button" type="button" hidden>View live incident</button>
+        </div>
+      </header>
+
+      <div class="live-grid">
+        <section class="live-section live-jobs" aria-labelledby="live-jobs-heading">
+          <h3 id="live-jobs-heading">Background jobs</h3>
+          <p id="live-jobs-empty" class="empty">Waiting for scheduler activity…</p>
+          <ul id="live-jobs" class="live-jobs-list" hidden></ul>
+        </section>
+
+        <section class="live-section live-controls" aria-labelledby="live-controls-heading">
+          <h3 id="live-controls-heading">Inject an incident</h3>
+          <p class="panel-meta">Profiles simulate file impact using inert fixtures.</p>
+          <div class="field">
+            <label for="live-mode">Run mode</label>
+            <select id="live-mode" disabled>
+              <option value="live">Live LLM</option>
+              <option value="demo" selected>Scripted reference</option>
+            </select>
+          </div>
+          <div id="live-presets" class="live-presets" role="group" aria-label="Built-in incidents">
+            <button class="button button-secondary" type="button" data-kind="changes" aria-label="Inject file changes" aria-disabled="true">File changes</button>
+            <button class="button button-secondary" type="button" data-kind="missing" aria-label="Inject missing files" aria-disabled="true">Missing files</button>
+            <button class="button button-secondary" type="button" data-kind="unattributed" aria-label="Inject unattributed changes" aria-disabled="true">Unattributed</button>
+          </div>
+          <form id="live-profile-form" class="live-profile-form">
+            <div class="field">
+              <label for="live-profile">Incident profile <span class="field-optional">JSON</span></label>
+              <input id="live-profile" type="file" accept=".json,application/json" aria-describedby="profile-help profile-error">
+            </div>
+            <p id="profile-help" class="panel-meta">Use a JSON file up to 4 KB.</p>
+            <p id="profile-error" class="live-feedback" role="status"></p>
+            <div class="live-profile-actions">
+              <button id="profile-submit" class="button button-primary" type="submit" aria-disabled="true">Inject profile</button>
+              <a id="profile-sample" class="text-button" download="forkos-incident.json">Download sample</a>
+            </div>
+          </form>
+          <p id="live-feedback" class="live-feedback" role="status"></p>
+        </section>
+
+        <section class="live-section live-activity" aria-labelledby="live-activity-heading">
+          <h3 id="live-activity-heading">Recent workspace activity</h3>
+          <p id="live-events-empty" class="empty">No workspace activity recorded yet.</p>
+          <ol id="live-events" class="live-events-list" hidden></ol>
+        </section>
+      </div>
+    </section>
+
+    <section class="command panel" aria-labelledby="replay-heading">
+      <header class="panel-heading replay-heading">
+        <h2 id="replay-heading">Run replay</h2>
+      </header>
+      <form id="run-form" class="run-form">
+        <div class="field case-field">
+          <label for="case-select">Case</label>
+          <select id="case-select" name="case" required disabled>
+            <option value="">Loading cases…</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="mode-select">Run mode</label>
+          <select id="mode-select" name="mode" disabled>
+            <option value="live">Live LLM</option>
+            <option value="demo" selected>Scripted reference</option>
+          </select>
+        </div>
+        <div class="field seed-field">
+          <label for="seed-input">Seed <span class="field-optional">optional</span></label>
+          <input id="seed-input" name="seed" type="number" min="0" max="4294967295" step="1" placeholder="Auto" aria-describedby="seed-help" disabled>
+          <span id="seed-help" class="visually-hidden">Enter a whole number from 0 to 4,294,967,295 or leave blank to choose a seed automatically.</span>
+        </div>
+        <button id="start-button" class="button button-primary" type="submit" disabled>
+          <span class="start-mark" aria-hidden="true"></span>
+          <span id="start-label">Start run</span>
+        </button>
+      </form>
+      <div class="session">
+        <div id="session-state" class="session-state" role="status" aria-atomic="true">
+          <span id="run-status" class="badge" data-tone="neutral">Ready</span>
+          <span id="run-meta">Inject an incident or start a replay to begin.</span>
+        </div>
+        <p id="run-summary" class="run-summary" hidden></p>
+        <div id="run-notice" class="notice" hidden>
+          <span id="notice-message" role="status"></span>
+          <button id="retry-button" class="text-button" type="button" hidden>Retry connection</button>
+        </div>
+      </div>
+    </section>
+
+    <dl class="metrics panel" aria-label="Current run metrics">
+      <div class="metric">
+        <dt>Changed files</dt>
+        <dd id="metric-changed">0</dd>
+      </div>
+      <div class="metric" data-tone="danger">
+        <dt>Affected files</dt>
+        <dd id="metric-affected">0</dd>
+      </div>
+      <div class="metric" data-tone="warning">
+        <dt>Paused processes</dt>
+        <dd id="metric-paused">0</dd>
+      </div>
+      <div class="metric" data-tone="success">
+        <dt>Healthy processes</dt>
+        <dd id="metric-healthy">0</dd>
+      </div>
+      <div class="metric" data-tone="warning">
+        <dt>Blocked writes</dt>
+        <dd id="metric-blocked">0</dd>
+      </div>
+      <div class="metric" data-tone="success">
+        <dt>Restored files</dt>
+        <dd id="metric-restored">0</dd>
+      </div>
+    </dl>
+
+    <section class="panel response-panel" aria-labelledby="response-heading">
+      <header class="panel-heading response-heading">
+        <div>
+          <h2 id="response-heading">Agent response</h2>
+          <p id="response-meta" class="panel-meta">Select a run to see its response evidence.</p>
+        </div>
+        <span id="response-environment" class="badge" data-tone="neutral" hidden></span>
+      </header>
+      <ol class="response-phases" role="list">
+        <li class="response-phase">
+          <h3>Investigate</h3>
+          <span id="investigate-status" class="badge" data-tone="neutral">Pending</span>
+          <p id="investigate-detail">Evidence and policy checks appear here.</p>
+          <p id="investigate-proof" class="response-proof" hidden></p>
+        </li>
+        <li class="response-phase">
+          <h3>Contain</h3>
+          <span id="contain-status" class="badge" data-tone="neutral">Pending</span>
+          <p id="contain-detail">Worker state and blocked writes appear here.</p>
+          <p id="contain-proof" class="response-proof" hidden></p>
+        </li>
+        <li class="response-phase">
+          <h3>Remove artifact</h3>
+          <span id="remove-status" class="badge" data-tone="neutral">Pending</span>
+          <p id="remove-detail">Quarantine and removal evidence appear here.</p>
+          <p id="remove-proof" class="response-proof" hidden></p>
+          <a id="response-approval" class="text-button" href="#recovery-heading" hidden>Review recovery plan</a>
+        </li>
+        <li class="response-phase">
+          <h3>Verify recovery</h3>
+          <span id="verify-status" class="badge" data-tone="neutral" role="status">Pending</span>
+          <p id="verify-detail">File checks and healthy worker progress appear here.</p>
+          <p id="verify-proof" class="response-proof" hidden></p>
+        </li>
+      </ol>
+    </section>
+
+    <div class="dashboard">
+      <section class="panel timeline-panel" aria-labelledby="timeline-heading">
+        <header class="panel-heading timeline-heading">
+          <div>
+            <h2 id="timeline-heading" tabindex="-1">Activity timeline</h2>
+            <p id="timeline-meta" class="panel-meta">0 events</p>
+          </div>
+          <label class="timeline-filter">
+            <span class="visually-hidden">Filter timeline by event type</span>
+            <select id="event-filter">
+              <option value="all">All events</option>
+              <option value="alert">Alerts</option>
+              <option value="tool">Tools</option>
+              <option value="evidence">Evidence</option>
+              <option value="decision">Decisions</option>
+              <option value="recovery">Recovery</option>
+              <option value="system">System</option>
+              <option value="error">Errors</option>
+            </select>
+          </label>
+        </header>
+        <div id="timeline-scroll" class="timeline-scroll" role="region" aria-label="Timeline events" tabindex="0">
+          <div id="timeline-empty" class="empty timeline-empty">
+            <div class="empty-track" aria-hidden="true"><i></i><i></i><i></i></div>
+            <p id="timeline-empty-title" class="empty-title">No activity yet</p>
+            <p id="timeline-empty-detail">Alerts, evidence and tool results appear here as the run progresses.</p>
+          </div>
+          <ol id="timeline-list" class="timeline-list" hidden></ol>
+        </div>
+      </section>
+
+      <div class="workspace-column">
+        <section class="panel workspace-panel" aria-labelledby="workspace-heading">
+          <header class="panel-heading">
+            <div>
+              <h2 id="workspace-heading">Workspace</h2>
+              <p id="run-environment-detail" class="panel-meta">Inspect processes, files and quarantined writes.</p>
+            </div>
+          </header>
+          <div id="workspace-tabs" class="tabs" role="tablist" aria-label="Workspace views">
+            <button id="tab-processes" type="button" role="tab" aria-controls="view-processes" aria-selected="true">Processes <span id="count-processes">0</span></button>
+            <button id="tab-files" type="button" role="tab" aria-controls="view-files" aria-selected="false" tabindex="-1">Files <span id="count-files">0</span></button>
+            <button id="tab-quarantine" type="button" role="tab" aria-controls="view-quarantine" aria-selected="false" tabindex="-1">Quarantine <span id="count-quarantine">0</span></button>
+          </div>
+          <div id="view-processes" class="tab-panel" role="tabpanel" aria-labelledby="tab-processes" tabindex="0">
+            <p id="processes-empty" class="empty workspace-empty">Process identities and write counts appear after a run starts.</p>
+            <table id="process-table" class="data-table process-table" hidden>
+              <thead><tr><th scope="col">Process</th><th scope="col">Identity</th><th scope="col">State</th><th scope="col">Writes</th></tr></thead>
+              <tbody id="process-list"></tbody>
+            </table>
+          </div>
+          <div id="view-files" class="tab-panel" role="tabpanel" aria-labelledby="tab-files" tabindex="0" hidden>
+            <p id="files-empty" class="empty workspace-empty">The workspace files appear after a run starts.</p>
+            <table id="file-table" class="data-table file-table" hidden>
+              <thead><tr><th scope="col">Path</th><th scope="col">State</th><th scope="col">Hash</th></tr></thead>
+              <tbody id="file-list"></tbody>
+            </table>
+          </div>
+          <div id="view-quarantine" class="tab-panel" role="tabpanel" aria-labelledby="tab-quarantine" tabindex="0" hidden>
+            <p id="quarantine-empty" class="empty workspace-empty">No quarantine entries.</p>
+            <table id="quarantine-table" class="data-table quarantine-table" hidden>
+              <thead><tr><th scope="col">Path</th><th scope="col">Verdict</th><th scope="col">Status</th></tr></thead>
+              <tbody id="quarantine-list"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel recovery-panel" aria-labelledby="recovery-heading">
+          <header class="panel-heading">
+            <h2 id="recovery-heading" tabindex="-1">Recovery plan</h2>
+            <span id="recovery-state" class="badge" data-tone="neutral">No plan</span>
+          </header>
+          <p id="recovery-empty" class="empty recovery-empty">A plan appears here when the investigation stages changes for review.</p>
+          <div id="recovery-content" class="recovery-content" hidden>
+            <section id="change-section" class="recovery-group" aria-labelledby="change-heading">
+              <h3 id="change-heading">Restore</h3>
+              <ul id="change-list" class="diff-list" tabindex="0" aria-labelledby="change-heading"></ul>
+              <p id="change-empty" class="empty" hidden>No file changes are staged.</p>
+            </section>
+            <section id="preserved-section" class="recovery-group" aria-labelledby="preserved-heading">
+              <h3 id="preserved-heading">Preserve</h3>
+              <ul id="preserved-list" class="diff-list"></ul>
+            </section>
+            <div class="recovery-footer">
+              <p id="recovery-feedback" role="status"></p>
+              <button id="apply-button" type="button" class="button button-primary" hidden>Apply recovery</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <section class="panel history-panel" aria-labelledby="history-heading">
+      <header class="panel-heading">
+        <h2 id="history-heading">Recent runs</h2>
+      </header>
+      <p id="history-empty" class="empty history-empty">Loading recent runs…</p>
+      <p id="history-error" class="empty history-empty" role="status" hidden></p>
+      <ul id="history-list" class="history-list" hidden></ul>
+    </section>
+  </main>
+
+  <template id="live-job-template">
+    <li class="live-job">
+      <div class="live-job-head">
+        <strong class="live-job-name"></strong>
+        <span class="badge live-job-state" data-tone="success">Running</span>
+      </div>
+      <p class="live-job-result"></p>
+      <p class="live-job-count"></p>
+    </li>
+  </template>
+
+  <template id="live-event-template">
+    <li class="event live-event">
+      <div class="event-body">
+        <div class="event-meta">
+          <span class="event-kind"></span>
+          <code class="event-tick"></code>
+        </div>
+        <strong class="event-title"></strong>
+        <p class="event-detail"></p>
+      </div>
+    </li>
+  </template>
+
+  <template id="event-template">
+    <li class="event">
+      <div class="event-body">
+        <div class="event-meta">
+          <span class="event-kind"></span>
+          <code class="event-tick"></code>
+        </div>
+        <h3 class="event-title"></h3>
+        <p class="event-detail"></p>
+        <code class="event-tool" hidden></code>
+        <details class="event-data" hidden>
+          <summary>Inspect data</summary>
+          <pre></pre>
+        </details>
+      </div>
+    </li>
+  </template>
+
+  <template id="process-template">
+    <tr>
+      <th scope="row"><span class="process-name"></span><code class="row-secondary process-id"></code><code class="row-secondary process-pid"></code></th>
+      <td class="process-identity"></td>
+      <td><span class="badge process-state"></span></td>
+      <td class="write-count"></td>
+    </tr>
+  </template>
+
+  <template id="file-template">
+    <tr>
+      <th scope="row"><code class="file-path"></code><span class="row-secondary file-process"></span></th>
+      <td><span class="badge file-state"></span></td>
+      <td>
+        <details class="file-hash">
+          <summary><code></code><span class="visually-hidden"> Show full hash</span></summary>
+          <code class="full-hash"></code>
+        </details>
+        <span class="file-hash-empty" hidden>—</span>
+      </td>
+    </tr>
+  </template>
+
+  <template id="quarantine-template">
+    <tr>
+      <th scope="row"><code class="quarantine-path"></code><code class="row-secondary quarantine-process"></code></th>
+      <td class="quarantine-verdict"></td>
+      <td><span class="badge quarantine-state"></span></td>
+    </tr>
+  </template>
+
+  <template id="change-template">
+    <li class="diff-row">
+      <code class="diff-path"></code>
+      <div class="diff-hashes">
+        <div class="hash-block hash-before"><span>Before</span><code></code></div>
+        <span class="diff-arrow" aria-hidden="true">→</span>
+        <div class="hash-block hash-after"><span>After</span><code></code></div>
+      </div>
+    </li>
+  </template>
+
+  <template id="preserved-template">
+    <li class="diff-row preserved-row">
+      <code class="diff-path"></code>
+      <code class="preserved-hash"></code>
+    </li>
+  </template>
+
+  <template id="history-template">
+    <li class="history-row">
+      <div class="history-case">
+        <strong></strong>
+        <time></time>
+      </div>
+      <p class="history-summary"></p>
+      <span class="history-mode"></span>
+      <span class="badge history-state"></span>
+      <button class="button button-secondary history-open" type="button">View run</button>
+    </li>
+  </template>
+</body>
+</html>

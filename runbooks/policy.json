@@ -1,0 +1,9 @@
+{
+  "protected": ["/docs/", "/projects/"],
+  "approved": {
+    "Snapshot Sync": ["/exports/"],
+    "Notes Editor": ["/notes/"],
+    "Index Worker": ["/index/"]
+  }
+}
+
