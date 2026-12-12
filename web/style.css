@@ -398,6 +398,8 @@ main.page-width { padding-block: 32px 48px; }
 
 #guest-detail { overflow-wrap: anywhere; }
 
+#live-simulator strong { color: var(--ink); }
+
 .live-status, .live-status-copy {
   display: flex;
   flex-wrap: wrap;
@@ -444,6 +446,8 @@ main.page-width { padding-block: 32px 48px; }
 
 .live-jobs-list { display: grid; gap: 6px; }
 
+#live-pipeline-label { margin-bottom: 4px; }
+
 .live-job {
   min-width: 0;
   padding: 6px 8px;
@@ -452,6 +456,16 @@ main.page-width { padding-block: 32px 48px; }
   background: var(--inset);
   overflow-wrap: anywhere;
 }
+
+.live-job-role { display: none; }
+
+.live-jobs-list[data-pipeline="true"] .live-job-independent {
+  margin-top: 4px;
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.live-jobs-list[data-pipeline="true"] .live-job-independent .live-job-role { display: block; }
 
 .live-job-head {
   display: flex;
@@ -462,7 +476,23 @@ main.page-width { padding-block: 32px 48px; }
 }
 
 .live-job-name { font-size: .85rem; font-weight: 690; }
-.live-job-result { color: var(--muted); font-size: .81rem; }
+.live-job-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.live-job-result, .live-job-input { color: var(--muted); font-size: .81rem; }
+.live-job-result[data-tone="warning"] { color: var(--warning); }
+
+.live-job-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
 .live-job-count { color: var(--muted); font: 500 .72rem/1.4 var(--mono); }
 
 .live-presets, .live-profile-actions {
@@ -487,11 +517,14 @@ main.page-width { padding-block: 32px 48px; }
   cursor: default;
 }
 
-.live-profile-form {
+.live-report-controls, .live-profile-form {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
+
+.live-group-label { font-size: .84rem; font-weight: 700; }
+.live-report-controls .panel-meta { margin-top: 2px; }
 
 .live-profile-form input {
   padding: 4px 6px;
@@ -674,6 +707,7 @@ main.page-width { padding-block: 32px 48px; }
 
 .response-phase .badge { margin-bottom: 4px; }
 .response-phase .response-proof { color: var(--muted); }
+#verify-search { margin-top: 4px; }
 
 .dashboard {
   display: grid;

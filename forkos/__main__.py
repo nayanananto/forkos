@@ -48,12 +48,16 @@ def main():
     guest = parser.add_mutually_exclusive_group()
     guest.add_argument("--wsl-distro", help="Run demo workers inside an existing WSL2 distro with Python 3.")
     guest.add_argument("--guest-local", action="store_true", help="Run demo workers on the local Linux kernel.")
+    parser.add_argument("--wiremock-jar", type=Path, help="Run the report source against a standalone WireMock JAR.")
     options = parser.parse_args()
+    if options.wiremock_jar and not (options.wsl_distro or options.guest_local):
+        parser.error("--wiremock-jar requires a Linux guest.")
     key = None if options.scripted_only else configured_key(options.env_file)
     if options.env_file is not None and not options.scripted_only and key is None:
         parser.error("The supplied env file has no OPENAI_API_KEY entry.")
     app = create_app(Settings(db=options.db, api_key=key, model=options.model,
-                              wsl_distro=options.wsl_distro, guest_local=options.guest_local))
+                              wsl_distro=options.wsl_distro, guest_local=options.guest_local,
+                              wiremock_jar=options.wiremock_jar))
     config = uvicorn.Config(app, host="127.0.0.1", port=options.port, access_log=False)
     asyncio.run(uvicorn.Server(config).serve())
 

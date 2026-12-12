@@ -105,6 +105,21 @@ def make_server(runtime):
         return runtime.invoke(run_id, "stage_recovery", {"process_id": process_id, "rationale": rationale})
 
     @server.tool()
+    def inspect_report(run_id: str) -> dict:
+        """Inspect the managed report input, its validation error, digest and dependent jobs."""
+        return runtime.invoke(run_id, "inspect_report", {})
+
+    @server.tool()
+    def quarantine_report(run_id: str, evidence_id: str, rationale: str) -> dict:
+        """Isolate the managed bad report using the evidence ID from the latest failed validation."""
+        return runtime.invoke(run_id, "quarantine_report", {"evidence_id": evidence_id, "rationale": rationale})
+
+    @server.tool()
+    def stage_report_recovery(run_id: str, rationale: str) -> dict:
+        """Prepare clean report recovery and verification of the downstream pipeline through search."""
+        return runtime.invoke(run_id, "stage_report_recovery", {"rationale": rationale})
+
+    @server.tool()
     def close_case(run_id: str, disposition: str, evidence_id: str, rationale: str) -> dict:
         """Finish with normal, approval (a staged fork), or review (missing evidence)."""
         return runtime.invoke(run_id, "close_case", {
@@ -120,8 +135,12 @@ def main():
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--wsl-distro")
     target.add_argument("--guest-local", action="store_true")
+    parser.add_argument("--wiremock-jar")
     options = parser.parse_args()
-    guest = GuestBridge(options.wsl_distro, options.guest_local) if options.wsl_distro or options.guest_local else None
+    if options.wiremock_jar and not (options.wsl_distro or options.guest_local):
+        parser.error("--wiremock-jar requires a Linux guest.")
+    guest = (GuestBridge(options.wsl_distro, options.guest_local, options.wiremock_jar)
+             if options.wsl_distro or options.guest_local else None)
     try:
         make_server(Runtime(options.db, guest)).run(transport="stdio")
     finally:

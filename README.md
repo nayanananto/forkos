@@ -21,7 +21,7 @@ python -m forkos --env-file ../../work/.env
 
 The workspace copy also checks that path automatically. Use `--model` to select another tool-calling model, `--db` to place run history elsewhere, or `--scripted-only` for the deterministic reference mode. The console labels each engine on its runs. Only the live engine makes OpenAI requests, using synthetic evidence and retrieved runbook passages.
 
-The [Linux guest demo](GUEST_DESIGN.md) connects the console to actual Linux worker processes and verifies containment, approved removal and recovery.
+The [Linux guest demo](GUEST_DESIGN.md) runs six worker processes. Use the WireMock report scenarios to trigger a dependency stall, review the agent's quarantine decision, and verify the recovered search result.
 
 ## Hackathon demo
 

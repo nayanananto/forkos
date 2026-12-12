@@ -15,19 +15,23 @@ const historyList = byId("history-list");
 const tabList = byId("workspace-tabs");
 const tabButtons = Array.from(tabList.querySelectorAll('[role="tab"]'));
 const liveMode = byId("live-mode");
-const livePresetButtons = Array.from(byId("live-presets").querySelectorAll("button"));
+const livePresetButtons = Array.from(document.querySelectorAll(".live-presets button"));
 const liveProfileInput = byId("live-profile");
 const profileSubmit = byId("profile-submit");
 const liveOpenButton = byId("live-open");
 const seedRangeMessage = "Enter a whole-number seed from 0 to 4,294,967,295.";
 const profileSizeLimit = 4096;
 const sampleProfile = { kind: "changes", target: "mixed", intensity: 6 };
-const profileKinds = ["changes", "missing", "unattributed"];
+const reportKinds = new Set(["report_missing_field", "report_wrong_type", "report_stale"]);
+const profileKinds = ["changes", "missing", "unattributed", ...reportKinds];
 const profileTargets = ["docs", "projects", "mixed"];
 const liveCaseNames = new Map([
   ["live_changes", "Live file changes"],
   ["live_missing", "Live missing files"],
-  ["live_unattributed", "Live unattributed changes"]
+  ["live_unattributed", "Live unattributed changes"],
+  ["live_report_missing_field", "Missing report field"],
+  ["live_report_wrong_type", "Wrong report field type"],
+  ["live_report_stale", "Stale report version"]
 ]);
 const liveEventLabels = { job: "Job", alert: "Alert", action: "Action" };
 
@@ -60,6 +64,18 @@ const workerStates = {
   paused: ["Paused", "warning"],
   exited: ["Exited", "neutral"]
 };
+
+const jobOutputStates = {
+  healthy: ["Output healthy", "success"],
+  blocked: ["Output blocked", "warning"],
+  starting: ["Output starting", "neutral"]
+};
+
+const reportPipeline = ["Report Source", "Snapshot Sync", "Validator", "Index Worker", "Search Service"];
+const reportDownstream = reportPipeline.slice(1);
+const legacyReportDownstream = ["Snapshot Sync", "Index Worker"];
+const pipelineOrder = new Map(reportPipeline.map((name, index) => [name, index]));
+const activeLiveStates = new Set(["queued", "investigating", "waiting_approval"]);
 
 const eventLabels = {
   system: "System",
@@ -122,6 +138,13 @@ function setBadge(element, [label, tone]) {
 
 function pidLabel(pid) {
   return Number.isInteger(pid) && pid > 0 ? "PID " + pid : "";
+}
+
+function simulatorLabel(source) {
+  if (source?.simulator === "WireMock") {
+    return [source.simulator, source.simulator_version].filter(Boolean).join(" ");
+  }
+  return source?.simulator === "Local fixture" ? "Local fixture" : "";
 }
 
 function caseLabel(id) {
@@ -282,19 +305,34 @@ function syncRows(container, items, templateId, getKey, update) {
   }
 }
 
-function canInject() {
+function reportRestriction() {
+  if (liveConnection === "connecting") return "Checking the Linux guest connection…";
+  if (liveConnection === "disconnected") return "Reconnect to the workspace to use report input incidents.";
+  if (!liveWorkspace?.guest?.configured) return "Report input incidents require a configured Linux guest.";
+  if (!liveWorkspace.guest.online) return "Reconnect the Linux guest to use report input incidents.";
+  const jobs = liveWorkspace.jobs ?? [];
+  if (!activeLiveStates.has(liveWorkspace.active_status) && !isActive(currentRun)
+      && jobs.some(job => job.name === "Report Source")
+      && jobs.some(job => job.status !== "running" || job.output_state !== "healthy")) {
+    return "Wait for the Linux workers to report healthy output.";
+  }
+  return "";
+}
+
+function canInject(kind) {
   return Boolean(config) && liveConnection === "connected"
     && !(liveWorkspace?.guest?.configured && !liveWorkspace.guest.online)
-    && !["queued", "investigating", "waiting_approval"].includes(liveWorkspace?.active_status)
+    && (!reportKinds.has(kind) || !reportRestriction())
+    && !activeLiveStates.has(liveWorkspace?.active_status)
     && !starting && !opening && !applying && !injecting && !isActive(currentRun);
 }
 
 function renderLiveActions() {
-  const blocked = !canInject();
+  const restriction = reportRestriction();
   for (const button of livePresetButtons) {
-    button.setAttribute("aria-disabled", String(blocked));
+    button.setAttribute("aria-disabled", String(!canInject(button.dataset.kind)));
   }
-  profileSubmit.setAttribute("aria-disabled", String(blocked || !uploadedProfile));
+  profileSubmit.setAttribute("aria-disabled", String(!uploadedProfile || !canInject(uploadedProfile.kind)));
 
   const waiting = liveWorkspace?.active_status === "waiting_approval";
   const active = liveWorkspace?.active_run_id;
@@ -331,10 +369,14 @@ function renderLiveActions() {
     status = ["Replay in progress", "info"];
   } else if (liveConnection === "connected") {
     status = config ? ["Ready", "success"] : ["Connected", "success"];
-    if (!config && !configuring) detail = "Retry the connection in Run replay to enable injection.";
+    if (!config) detail = configuring ? "Loading run controls…" : "Retry the connection in Run replay to enable injection.";
   }
   setBadge(byId("live-state"), status);
   write(byId("live-state-detail"), detail);
+  const unavailable = !canInject() ? detail || status[0] : "";
+  write(byId("live-report-help"), restriction || unavailable || "These incidents change the input consumed by the report pipeline.");
+  const uploadRestriction = reportKinds.has(uploadedProfile?.kind) ? restriction : "";
+  write(byId("profile-help"), (uploadedProfile && (uploadRestriction || unavailable)) || "Use a JSON file up to 4 KB.");
 }
 
 function renderLiveWorkspace() {
@@ -351,14 +393,35 @@ function renderLiveWorkspace() {
     guestDetail = "Workspace details unavailable.";
   }
   write(byId("guest-detail"), guestDetail);
+  const simulator = byId("live-simulator");
+  const source = simulatorLabel(guest);
+  write(find(simulator, "strong"), source);
+  simulator.hidden = !source;
 
-  const jobs = liveWorkspace?.jobs ?? [];
+  let jobs = liveWorkspace?.jobs ?? [];
+  const hasPipeline = Boolean(guest?.configured && jobs.some(job => job.name === "Report Source"));
+  if (hasPipeline) {
+    jobs = [...jobs].sort((first, second) =>
+      (pipelineOrder.get(first.name) ?? reportPipeline.length) - (pipelineOrder.get(second.name) ?? reportPipeline.length));
+  }
   const jobList = byId("live-jobs");
+  jobList.dataset.pipeline = String(hasPipeline);
+  byId("live-pipeline-label").hidden = !hasPipeline;
   write(byId("scheduler-tick"), liveWorkspace?.tick ?? "—");
   syncRows(jobList, jobs, "live-job-template", job => job.id, (row, job) => {
+    row.classList.toggle("live-job-independent", job.name === "Notes Editor");
     write(find(row, ".live-job-name"), job.name);
     setBadge(find(row, ".live-job-state"), workerStates[job.status] || [job.status, "neutral"]);
-    write(find(row, ".live-job-result"), job.last_result || "Waiting for the first cycle.");
+    const output = find(row, ".live-job-output");
+    const outputState = jobOutputStates[job.output_state];
+    output.hidden = !outputState;
+    if (outputState) setBadge(output, outputState);
+    const result = find(row, ".live-job-result");
+    result.dataset.tone = job.output_state === "blocked" ? "warning" : "neutral";
+    write(result, job.reason || job.last_result || "Waiting for the first cycle.");
+    const input = find(row, ".live-job-input");
+    input.hidden = !job.input_path;
+    write(find(input, "code"), job.input_path);
     const cycles = job.runs + (job.runs === 1 ? " cycle completed" : " cycles completed");
     write(find(row, ".live-job-count"), [pidLabel(job.pid), cycles].filter(Boolean).join(" · "));
   });
@@ -417,7 +480,7 @@ function parseIncidentProfile(text) {
     throw new Error("Include exactly three fields: kind, target and intensity.");
   }
   if (!profileKinds.includes(profile.kind)) {
-    throw new Error("Set kind to changes, missing or unattributed.");
+    throw new Error("Choose a supported kind from " + profileKinds.join(", ") + ".");
   }
   if (!profileTargets.includes(profile.target)) {
     throw new Error("Set target to docs, projects or mixed.");
@@ -472,7 +535,7 @@ function showLiveFeedback(message, tone = "info") {
 }
 
 async function injectIncident(profile) {
-  if (!profile || !canInject()) return;
+  if (!profile || !canInject(profile.kind)) return;
 
   injecting = true;
   stopPolling();
@@ -481,12 +544,14 @@ async function injectIncident(profile) {
   renderActions();
   renderRecovery();
   try {
-    const run = await requestJson("/api/live/inject", { ...profile, mode: modeSelect.value });
+    const run = await requestJson("/api/live/inject", { ...profile, mode: liveMode.value });
     liveWorkspace.active_run_id = run.id;
     liveWorkspace.active_status = run.status;
     liveWorkspace.last_run_id = run.id;
     setRun(run);
-    showLiveFeedback("Incident injected. The console is following this run.");
+    showLiveFeedback(reportKinds.has(profile.kind)
+      ? "Report scenario injected."
+      : "Incident injected.");
     void refreshHistory();
   } catch (error) {
     showLiveFeedback(errorMessage("Could not inject the incident.", error), "danger");
@@ -545,8 +610,77 @@ function linuxControlRegained(control) {
     && control.healthy_jobs > 0 && control.healthy_progress > 0;
 }
 
+function reportSearchProof(control) {
+  if (!control?.search_query || !Number.isInteger(control.search_matches) || control.search_matches < 0) return "";
+  const matches = countedEvidence(control.search_matches, "match", "matches");
+  return "Search proof · “" + control.search_query + "” returned " + matches + ".";
+}
+
+function reportOutputsVerified(control) {
+  const outputs = control.restored_outputs ?? [];
+  const fullPipeline = control.monitor_job === "Validator" || outputs.includes("Search Service")
+    || Boolean(control.search_query);
+  const required = fullPipeline ? reportDownstream : legacyReportDownstream;
+  return control.verified === true && required.every(name => outputs.includes(name));
+}
+
+function renderReportResponse(control, pending, ready, collecting) {
+  const monitorJob = control.monitor_job || "Snapshot Sync";
+  let monitor = pending;
+  let monitorDetail = collecting ? "Waiting for the monitor to check " + monitorJob + " output." : "No monitor alert was recorded.";
+  if (control.alerted) {
+    monitor = ["Missing output detected", "warning"];
+    monitorDetail = monitorJob + " was running when the monitor detected two missed output cycles.";
+  }
+  renderResponsePhase("investigate", monitor, monitorDetail, pidLabel(control.pid));
+
+  const diagnosed = control.alerted && Boolean(control.fault);
+  const diagnosis = diagnosed ? ["Invalid input", "warning"] : pending;
+  let diagnosisDetail = "No input diagnosis was recorded.";
+  if (diagnosed) diagnosisDetail = control.fault;
+  else if (control.alerted && collecting) diagnosisDetail = "Inspecting the report input.";
+  else if (collecting) diagnosisDetail = "Report validation begins after the monitor alert.";
+  const source = simulatorLabel(control);
+  const inputEvidence = [source, control.input_path, control.evidence_id && "Evidence " + control.evidence_id]
+    .filter(Boolean).join(" · ");
+  renderResponsePhase("contain", diagnosis, diagnosisDetail, inputEvidence);
+
+  const quarantined = control.artifact === "quarantined";
+  const quarantine = quarantined ? ["Quarantined", "warning"] : pending;
+  const quarantineDetail = quarantined ? "The faulty report is held in quarantine." : collecting
+    ? "Waiting for a report quarantine receipt." : "No report quarantine was recorded.";
+  const receipt = currentRun.quarantine?.find(entry => entry.id === control.artifact_id);
+  const quarantineProof = [receipt?.path, control.artifact_id && "Artifact " + control.artifact_id]
+    .filter(Boolean).join(" · ");
+  renderResponsePhase("remove", quarantine, quarantineDetail, quarantineProof);
+
+  const verified = reportOutputsVerified(control);
+  const outputs = control.restored_outputs ?? [];
+  let verification = pending;
+  let detail = "No downstream verification was recorded.";
+  if (verified) {
+    verification = [countedEvidence(outputs.length, "output verified", "outputs verified"), "success"];
+    detail = "Fresh output confirmed from " + outputs.join(", ") + ".";
+  } else if (currentRun.recovery?.state === "applied") {
+    verification = ["Verification incomplete", "warning"];
+    detail = outputs.length ? "Fresh output confirmed from " + outputs.join(", ") + "." : "Waiting for fresh downstream output.";
+  } else if (ready) {
+    detail = "Approval restores the input and checks for fresh downstream output.";
+  } else if (collecting) {
+    detail = "Downstream output will be checked after restoration.";
+  }
+  const progress = verified || outputs.length ? [
+    countedEvidence(control.healthy_jobs, "healthy worker", "healthy workers"),
+    control.fresh_cycles > 0
+      ? countedEvidence(control.fresh_cycles, "fresh cycle per downstream worker", "fresh cycles per downstream worker")
+      : countedEvidence(control.healthy_progress, "worker advanced after restoration", "workers advanced after restoration")
+  ].filter(Boolean).join(" · ") : "";
+  renderResponsePhase("verify", verification, detail, progress);
+}
+
 function renderResponse() {
   const control = currentRun?.control;
+  const report = control?.kind === "file_input";
   const linux = control?.environment === "linux";
   const simulated = control?.environment === "simulation";
   const environment = byId("response-environment");
@@ -554,17 +688,30 @@ function renderResponse() {
   setBadge(environment, linux ? ["Linux guest", "info"] : ["Simulated evidence", "neutral"]);
 
   let description = "Select a run to see its response evidence.";
-  if (linux) description = "Simulated incident evidence with Linux worker, artifact and recovery receipts.";
+  if (report) description = "Linux receipts for the monitor alert, report validation and downstream output.";
+  else if (linux) description = "Simulated incident evidence with Linux worker, artifact and recovery receipts.";
   else if (simulated) description = "Actions and outcomes were simulated for this run.";
   else if (currentRun) description = "Response evidence is unavailable for this run.";
   write(byId("response-meta"), description);
+  write(byId("investigate-heading"), report ? "Monitor alert" : "Investigate");
+  write(byId("contain-heading"), report ? "Diagnose input" : "Contain");
+  write(byId("remove-heading"), report ? "Quarantine report" : "Remove artifact");
 
   const ready = isApprovalReady(currentRun);
   const collecting = isActive(currentRun) || ready;
   byId("response-approval").hidden = !ready;
+  const searchProof = byId("verify-search");
+  const search = report ? reportSearchProof(control) : "";
+  write(searchProof, search);
+  searchProof.hidden = !search;
   let pending = ["Pending", "neutral"];
   if (currentRun?.outcome === "normal") pending = ["Normal activity", "neutral"];
   else if (currentRun && !collecting) pending = ["No receipt", "neutral"];
+
+  if (report) {
+    renderReportResponse(control, pending, ready, collecting);
+    return;
+  }
 
   const evidence = control?.evidence_id;
   const policy = control?.policy_lookup === true;
@@ -718,18 +865,21 @@ function updateQuarantine(row, entry) {
   write(find(row, ".quarantine-path"), entry.path);
   write(find(row, ".quarantine-process"), entry.process_id);
   write(find(row, ".quarantine-verdict"), entry.verdict);
-  setBadge(find(row, ".quarantine-state"), entry.removed ? ["Removed", "success"]
-    : entry.blocked ? ["Blocked", "warning"] : ["Observed", "neutral"]);
+  const control = currentRun?.control;
+  const report = control?.kind === "file_input" && control.artifact === "quarantined" && control.artifact_id === entry.id;
+  setBadge(find(row, ".quarantine-state"), report ? ["Quarantined", "warning"]
+    : entry.removed ? ["Removed", "success"] : entry.blocked ? ["Blocked", "warning"] : ["Observed", "neutral"]);
 }
 
 function renderWorkspace() {
   const processes = currentRun?.processes ?? [];
   const files = currentRun?.files ?? [];
   const quarantine = currentRun?.quarantine ?? [];
-  const environment = currentRun?.control?.environment;
+  const control = currentRun?.control;
   let detail = "Inspect processes, files and quarantined writes.";
-  if (environment === "linux") detail = "Linux process states and simulated workspace file records.";
-  else if (environment === "simulation") detail = "Processes and files recorded in the simulation.";
+  if (control?.kind === "file_input") detail = "Inspect Linux workers, report files and the quarantine receipt.";
+  else if (control?.environment === "linux") detail = "Linux process states and simulated workspace file records.";
+  else if (control?.environment === "simulation") detail = "Processes and files recorded in the simulation.";
   write(byId("run-environment-detail"), detail);
 
   const views = [
@@ -798,28 +948,32 @@ function renderRecovery() {
 
   const ready = isApprovalReady(currentRun);
   const control = currentRun.control;
+  const report = control?.kind === "file_input";
   const linux = control?.environment === "linux";
   const feedback = byId("recovery-feedback");
   const footer = feedback.parentElement;
   applyButton.hidden = !ready;
   applyButton.disabled = applying || opening || starting || injecting;
-  const applyLabel = linux ? "Remove artifact and recover" : "Apply recovery";
+  const applyLabel = report ? "Restore input and verify" : linux ? "Remove artifact and recover" : "Apply recovery";
   write(applyButton, applying ? "Applying…" : applyLabel);
 
   footer.dataset.tone = "neutral";
   if (recovery.state === "applied") {
-    const verified = linux ? linuxControlRegained(control) : recovery.verified;
+    const verified = report ? reportOutputsVerified(control) : linux ? linuxControlRegained(control) : recovery.verified;
     setBadge(state, verified ? ["Verified", "success"] : ["Applied", "warning"]);
     footer.dataset.tone = verified ? "success" : "warning";
-    write(feedback, verified ? "Recovery verified against the staged plan." : "Recovery was applied. Verification is pending.");
+    const confirmation = report && verified
+      ? "Input restored and " + countedEvidence(control.restored_outputs.length, "downstream output verified", "downstream outputs verified") + "."
+      : "Recovery verified against the staged plan.";
+    write(feedback, verified ? confirmation : "Recovery was applied. Verification is pending.");
   } else {
     setBadge(state, ["Staged", "warning"]);
     if (recoveryError) footer.dataset.tone = "danger";
     let instructions = "Approval is unavailable for this run.";
     if (ready) {
-      instructions = linux
-        ? "Review the files to restore before approving artifact removal."
-        : "Review and approve the listed changes.";
+      if (report) instructions = "Review the input to restore before verifying downstream outputs.";
+      else if (linux) instructions = "Review the files to restore before approving artifact removal.";
+      else instructions = "Review and approve the listed changes.";
     }
     write(feedback, recoveryError || instructions);
   }

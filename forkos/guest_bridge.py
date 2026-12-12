@@ -10,10 +10,18 @@ from threading import Thread
 
 
 BOOTSTRAP = """
-import base64, pathlib, runpy, sys, tempfile
+import base64, json, pathlib, runpy, subprocess, sys, tempfile
 with tempfile.TemporaryDirectory(prefix="forkos-agent-") as folder:
     path = pathlib.Path(folder) / "guest_worker.py"
     path.write_bytes(base64.b64decode(sys.stdin.buffer.readline().strip(), validate=True))
+    if len(sys.argv) == 3 and sys.argv[1] == "--wiremock-jar":
+        try:
+            sys.argv[2] = subprocess.check_output(
+                ["wslpath", "-a", "-u", sys.argv[2]], stdin=subprocess.DEVNULL, text=True, timeout=10,
+            ).strip()
+        except (OSError, subprocess.SubprocessError):
+            print(json.dumps({"ok": False, "error": "WSL could not resolve the WireMock JAR path."}), flush=True)
+            sys.exit(1)
     runpy.run_path(str(path), run_name="__main__")
 """
 
@@ -23,7 +31,7 @@ class GuestBridgeError(ValueError):
 
 
 class GuestBridge:
-    def __init__(self, distribution=None, native=False):
+    def __init__(self, distribution=None, native=False, wiremock_jar=None):
         self.distribution = distribution or "Native Linux"
         self.kernel = None
         self.replies = Queue()
@@ -34,18 +42,24 @@ class GuestBridge:
             command = ["wsl.exe", "--distribution", distribution, "--cd", "/tmp",
                        "--exec", "python3", "-B", "-u", "-c", BOOTSTRAP]
         try:
+            if wiremock_jar:
+                path = Path(wiremock_jar).resolve(strict=True)
+                command.extend(["--wiremock-jar", str(path)])
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                             stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
-        except OSError as error:
+        except (OSError, subprocess.SubprocessError) as error:
             raise GuestBridgeError("The Linux guest could not be started.") from error
         Thread(target=self.read, daemon=True).start()
         try:
             if not native:
                 self.send(base64.b64encode(source.read_bytes()).decode("ascii"))
-            self.kernel = self.receive(30)["kernel"]
-        except (GuestBridgeError, KeyError):
+            health = self.receive(60)
+            self.kernel = health["kernel"]
+            self.simulator = health["simulator"]
+            self.simulator_version = health["simulator_version"]
+        except (GuestBridgeError, KeyError) as error:
             self.close()
-            raise GuestBridgeError("The Linux guest did not complete its startup handshake.")
+            raise GuestBridgeError(f"The Linux guest did not complete its startup handshake. {error}") from error
 
     def read(self):
         for line in self.process.stdout:
@@ -74,7 +88,7 @@ class GuestBridge:
 
     def call(self, operation, **arguments):
         self.send(json.dumps({"operation": operation, **arguments}))
-        return self.receive(8)
+        return self.receive(18 if operation in {"report_start", "report_recover", "report_finish"} else 8)
 
     @property
     def online(self):

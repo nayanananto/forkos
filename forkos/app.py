@@ -27,6 +27,7 @@ class Settings:
     live_interval: float = 0.85
     wsl_distro: str | None = None
     guest_local: bool = False
+    wiremock_jar: Path | None = None
 
 
 class RunRequest(BaseModel):
@@ -43,9 +44,9 @@ class ApplyRequest(BaseModel):
 
 class InjectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["changes", "missing", "unattributed"]
-    target: Literal["docs", "projects", "mixed"]
-    intensity: int = Field(ge=3, le=12, strict=True)
+    kind: Literal["changes", "missing", "unattributed", "report_missing_field", "report_wrong_type", "report_stale"]
+    target: Literal["docs", "projects", "mixed"] = "mixed"
+    intensity: int = Field(default=6, ge=3, le=12, strict=True)
     mode: Literal["live", "demo"]
 
 
@@ -63,7 +64,8 @@ async def scheduler(connection, interval):
 def create_app(settings):
     @asynccontextmanager
     async def lifespan(app):
-        async with MCPConnection.open(settings.db.resolve(), settings.wsl_distro, settings.guest_local) as connection:
+        async with MCPConnection.open(settings.db.resolve(), settings.wsl_distro, settings.guest_local,
+                                      settings.wiremock_jar) as connection:
             app.state.connection = connection
             app.state.tasks = set()
             app.state.start_lock = asyncio.Lock()
@@ -123,7 +125,7 @@ def create_app(settings):
             view = result["view"]
             task = asyncio.create_task(investigate(
                 app.state.connection, view["id"], mode, settings.api_key, settings.model,
-                settings.scripted_delay, streaming,
+                settings.scripted_delay, streaming, view["control"].get("kind") == "file_input",
             ))
             app.state.tasks.add(task)
             task.add_done_callback(app.state.tasks.discard)

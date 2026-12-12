@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import replay
 from .guest_bridge import GuestBridgeError
+from .guest_worker import JOBS as GUEST_JOBS, REPORT_OUTPUTS, SEARCH_QUERY
 
 
 BOOKS = Path(__file__).resolve().parents[1] / "runbooks"
@@ -226,8 +227,11 @@ class Runtime:
     def inspect_process(self, state, process_id):
         process = self.process(state, process_id)
         linked = [event for event in state["evidence"] if event.get("process_id") == process_id]
+        fields = ("id", "name", "identity", "status", "pid")
+        if state.get("file_incident"):
+            fields += ("output_state", "input_path", "reason", "runs")
         return {
-            **{key: process[key] for key in ("id", "name", "identity", "status", "pid") if key in process},
+            **{key: process[key] for key in fields if key in process},
             "evidence": linked,
             "attributed_destinations": sorted({path for event in linked for path in event.get("paths", [])}),
         }
@@ -393,6 +397,92 @@ class Runtime:
              f"{evidence_id} · {rationale}", "close_case")
         return {"status": state["status"], "outcome": state["outcome"]}
 
+    def inspect_report(self, state):
+        incident = state.get("file_incident")
+        if not incident or not incident["alerted"]:
+            raise ActionError("Wait for the report monitor to record missed output cycles.")
+        receipt = self.guest_call(state, "report_inspect")
+        if receipt["valid"]:
+            return receipt
+        record = evidence(state, "invalid_input",
+                          f"{receipt['path']} failed validation. {receipt['reason']}",
+                          paths=[receipt["path"]], digest=receipt["hash"], dependent_jobs=receipt["dependent_jobs"])
+        incident["diagnosis"] = record["id"]
+        incident["fault"] = receipt["reason"]
+        if not state["quarantine"]:
+            state["files"][incident["path"]]["status"] = "affected"
+        return {**receipt, "evidence_id": record["id"]}
+
+    def quarantine_report(self, state, evidence_id, rationale):
+        incident = state.get("file_incident")
+        if not incident or evidence_id != incident.get("diagnosis"):
+            raise ActionError("Inspect the report and cite its latest failed validation.")
+        record = self.find_event(state, evidence_id)
+        receipt = self.guest_call(state, "report_quarantine", digest=record["digest"])
+        if receipt["hash"] != incident["fixture_hash"] or not receipt["quarantined"]:
+            raise ActionError("The report quarantine receipt did not match the diagnosed fixture.")
+        if state["quarantine"]:
+            return state["quarantine"][0]
+        item = {"id": "Q01", "path": incident["path"], "process_id": None, "verdict": "invalid_demo_input",
+                "blocked": True, "sha256": receipt["hash"]}
+        state["quarantine"].append(item)
+        state["files"][incident["path"]]["status"] = "quarantined"
+        mark(state, "decision", "Invalid report quarantined", f"{evidence_id} · {rationale}", "quarantine_report")
+        return item
+
+    def stage_report_recovery(self, state, rationale):
+        incident = state.get("file_incident")
+        if not incident or not state["quarantine"]:
+            raise ActionError("Isolate the invalid report before staging the clean input.")
+        if state["recovery"]:
+            return state["recovery"]
+        path = incident["path"]
+        changes = [{"path": path, "before_hash": incident["fixture_hash"], "after_hash": incident["backup_hash"]}]
+        plan = {"id": f"F-{state['id'][:6].upper()}", "state": "staged", "changes": changes,
+                "preserved": self.preserved_updates(state, {path}), "verified": False}
+        state["recovery"] = plan
+        mark(state, "recovery", "Report recovery staged",
+             f"Restore the known-good input and verify two fresh cycles through the search result. {rationale}",
+             "stage_report_recovery", {"changes": changes, "preserved": plan["preserved"]})
+        return plan
+
+    @staticmethod
+    def preserved_updates(state, targets):
+        downstream = {f"/{path}" for name, path, _ in GUEST_JOBS.values() if name != "Notes Editor"}
+        return [
+            {"path": path, "hash": replay.digest(entry["content"])}
+            for path, entry in sorted(state["files"].items())
+            if path not in targets and entry["content"] != state["baseline"][path]
+            and not (state.get("file_incident") and path in downstream)
+        ]
+
+    def recover_report(self, state):
+        incident = state["file_incident"]
+        receipt = self.guest_call(state, "report_recover")
+        if (receipt["hash"] != incident["backup_hash"] or receipt["fresh_cycles"] < 2
+                or receipt["healthy_jobs"] != len(GUEST_JOBS)
+                or set(receipt["restored_outputs"]) != set(REPORT_OUTPUTS)
+                or receipt["search_query"] != SEARCH_QUERY or receipt["search_matches"] < 1):
+            raise ActionError("Wait for verified report, index and search results and six healthy workers.")
+        for output in receipt["outputs"]:
+            if replay.digest(output["content"]) != output["hash"]:
+                raise ActionError("The downstream file receipt failed hash verification.")
+            actor = next(pid for pid, p in state["processes"].items() if p["name"] == output["name"])
+            state["files"][output["path"]] = {"actor": actor, "status": "updated", "content": output["content"]}
+            state["processes"][actor].update(output_state="healthy", reason=None, runs=output["runs"],
+                                               writes=output["runs"], last_result="Output verified")
+        state["recovery"]["preserved"] = self.preserved_updates(state, {incident["path"]})
+        incident["restored_outputs"] = receipt["restored_outputs"]
+        incident["fresh_cycles"] = receipt["fresh_cycles"]
+        incident["healthy_jobs"] = receipt["healthy_jobs"]
+        incident["search_query"] = receipt["search_query"]
+        incident["search_matches"] = receipt["search_matches"]
+        mark(state, "recovery", "Report pipeline and search verified",
+             "The clean input hash matched, all four downstream workers produced fresh outputs, and search found the report.",
+             data={"input_hash": receipt["hash"], "restored_outputs": incident["restored_outputs"],
+                   "fresh_cycles": incident["fresh_cycles"], "search_query": incident["search_query"],
+                   "search_matches": incident["search_matches"]})
+
     def apply(self, run_id, recovery_id):
         def change(state):
             recovery = state["recovery"]
@@ -407,21 +497,19 @@ class Runtime:
                     raise ActionError("An affected file changed after the preview. Review the case again.")
             if state.get("stream"):
                 targets = {item["path"] for item in recovery["changes"]}
-                recovery["preserved"] = [
-                    {"path": path, "hash": replay.digest(entry["content"])}
-                    for path, entry in sorted(state["files"].items())
-                    if path not in targets and entry["content"] != state["baseline"][path]
-                ]
+                recovery["preserved"] = self.preserved_updates(state, targets)
             for item in recovery["preserved"]:
                 if replay.digest(state["files"][item["path"]]["content"]) != item["hash"]:
                     raise ActionError("A preserved file changed after the preview. Review the case again.")
-            if not state["blocked"] or self.process(state, recovery["process_id"])["status"] != "paused":
+            if state.get("file_incident"):
+                self.recover_report(state)
+            elif not state["blocked"] or self.process(state, recovery["process_id"])["status"] != "paused":
                 raise ActionError("Verify containment before applying recovery.")
             if state.get("guest"):
                 expected = {item["path"]: item["after_hash"] for item in recovery["changes"]}
                 receipt = self.guest_call(state, "recover", paths=list(expected))
                 if (receipt["process_state"] != "exited" or not receipt["artifact_absent"]
-                        or receipt["healthy_progress"] != 3 or receipt["hashes"] != expected):
+                        or receipt["healthy_progress"] != len(GUEST_JOBS) or receipt["hashes"] != expected):
                     raise ActionError("The Linux recovery receipt did not prove removal, restored files and healthy jobs.")
                 state["guest"].update(pid=receipt["pid"], process_state="exited", artifact="removed",
                                       healthy_progress=receipt["healthy_progress"])
@@ -443,10 +531,14 @@ class Runtime:
                 raise ActionError("Recovery verification failed. The transaction was rolled back.")
             recovery["state"], recovery["verified"] = "applied", True
             state["status"], state["outcome"] = "completed", "recovered"
-            state["summary"] = (f"Verified {len(recovery['changes'])} restored files and preserved "
-                                f"{len(recovery['preserved'])} newer edits.")
+            restored = len(recovery["changes"])
+            preserved = len(recovery["preserved"])
+            state["summary"] = (f"Verified {restored} restored {'file' if restored == 1 else 'files'} and preserved "
+                                f"{preserved} newer {'edit' if preserved == 1 else 'edits'}.")
             if state.get("guest"):
-                state["summary"] += " Linux confirmed the fixture exited, the artifact is absent and all three jobs advanced."
+                state["summary"] += " Linux confirmed the fixture exited, the artifact is absent and all healthy jobs advanced."
+            if state.get("file_incident"):
+                state["summary"] += " Four downstream workers produced fresh cycles and search found the recovered report."
             mark(state, "recovery", "Recovery applied and verified", state["summary"], data={"recovery_id": recovery_id})
             return self.public(state)
 
@@ -458,6 +550,8 @@ class Runtime:
             "search_runbook": self.search_runbook, "pause_process": self.pause_process,
             "quarantine_artifact": self.quarantine_artifact, "scan_quarantine": self.scan_quarantine,
             "verify_state": self.verify_state, "stage_recovery": self.stage_recovery,
+            "inspect_report": self.inspect_report, "quarantine_report": self.quarantine_report,
+            "stage_report_recovery": self.stage_report_recovery,
             "close_case": self.close_case,
         }
 
@@ -492,7 +586,7 @@ class Runtime:
         processes = list(state["processes"].values())
         known_actors = {event.get("process_id") for event in state["evidence"] if event.get("paths")}
         view["processes"] = [
-            {**process, "writes": process["writes"] if process["id"] in known_actors else 0}
+            {**process, "writes": process["writes"] if state.get("file_incident") or process["id"] in known_actors else 0}
             for process in processes
         ]
         view["files"] = [
@@ -532,4 +626,20 @@ class Runtime:
             "healthy_progress": guest["healthy_progress"] if guest else 0,
             "verified": bool(recovery and recovery["verified"]),
         }
+        if state.get("file_incident"):
+            incident = state["file_incident"]
+            worker = next(process for process in processes if process["name"] == incident.get("monitor_job", "Snapshot Sync"))
+            healthy = incident.get("healthy_jobs", sum(p.get("output_state") == "healthy" and p["status"] == "running"
+                                                       for p in processes))
+            view["stats"]["healthy_processes"] = healthy
+            view["control"].update(
+                kind="file_input", environment="linux", alerted=incident["alerted"], input_path=incident["path"],
+                evidence_id=incident.get("diagnosis"), fault=incident.get("fault"), process_id=worker["id"],
+                pid=worker.get("pid"), process_state=worker["status"], restored_outputs=incident["restored_outputs"],
+                monitor_job=incident.get("monitor_job"), simulator=incident.get("simulator"),
+                simulator_version=incident.get("simulator_version"),
+                search_query=incident.get("search_query"), search_matches=incident.get("search_matches"),
+                fresh_cycles=incident.get("fresh_cycles", 0), healthy_jobs=healthy,
+                healthy_progress=len(incident["restored_outputs"]),
+            )
         return view

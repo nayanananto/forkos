@@ -39,6 +39,7 @@
           <h2 id="live-heading" tabindex="-1">Live workspace</h2>
           <p class="panel-meta">Scheduler tick <code id="scheduler-tick">—</code></p>
           <p id="guest-detail" class="panel-meta">Waiting for workspace details…</p>
+          <p id="live-simulator" class="panel-meta" hidden>Report simulator <strong></strong></p>
         </div>
         <div class="live-status">
           <div class="live-status-copy" role="status" aria-atomic="true">
@@ -53,7 +54,8 @@
         <section class="live-section live-jobs" aria-labelledby="live-jobs-heading">
           <h3 id="live-jobs-heading">Background jobs</h3>
           <p id="live-jobs-empty" class="empty">Waiting for scheduler activity…</p>
-          <ul id="live-jobs" class="live-jobs-list" hidden></ul>
+          <p id="live-pipeline-label" class="live-group-label" hidden>Report pipeline</p>
+          <ul id="live-jobs" class="live-jobs-list" role="list" hidden></ul>
         </section>
 
         <section class="live-section live-controls" aria-labelledby="live-controls-heading">
@@ -71,6 +73,15 @@
             <button class="button button-secondary" type="button" data-kind="missing" aria-label="Inject missing files" aria-disabled="true">Missing files</button>
             <button class="button button-secondary" type="button" data-kind="unattributed" aria-label="Inject unattributed changes" aria-disabled="true">Unattributed</button>
           </div>
+          <div class="live-report-controls">
+            <div id="live-report-label" class="live-group-label">Report input</div>
+            <p id="live-report-help" class="panel-meta" role="status">Checking the Linux guest connection…</p>
+            <div id="live-report-presets" class="live-presets" role="group" aria-labelledby="live-report-label">
+              <button class="button button-secondary" type="button" data-kind="report_missing_field" aria-describedby="live-report-help" aria-disabled="true">Missing report field</button>
+              <button class="button button-secondary" type="button" data-kind="report_wrong_type" aria-describedby="live-report-help" aria-disabled="true">Wrong field type</button>
+              <button class="button button-secondary" type="button" data-kind="report_stale" aria-describedby="live-report-help" aria-disabled="true">Stale report version</button>
+            </div>
+          </div>
           <form id="live-profile-form" class="live-profile-form">
             <div class="field">
               <label for="live-profile">Incident profile <span class="field-optional">JSON</span></label>
@@ -79,7 +90,7 @@
             <p id="profile-help" class="panel-meta">Use a JSON file up to 4 KB.</p>
             <p id="profile-error" class="live-feedback" role="status"></p>
             <div class="live-profile-actions">
-              <button id="profile-submit" class="button button-primary" type="submit" aria-disabled="true">Inject profile</button>
+              <button id="profile-submit" class="button button-primary" type="submit" aria-describedby="profile-help" aria-disabled="true">Inject profile</button>
               <a id="profile-sample" class="text-button" download="forkos-incident.json">Download sample</a>
             </div>
           </form>
@@ -172,19 +183,19 @@
       </header>
       <ol class="response-phases" role="list">
         <li class="response-phase">
-          <h3>Investigate</h3>
+          <h3 id="investigate-heading">Investigate</h3>
           <span id="investigate-status" class="badge" data-tone="neutral">Pending</span>
           <p id="investigate-detail">Evidence and policy checks appear here.</p>
           <p id="investigate-proof" class="response-proof" hidden></p>
         </li>
         <li class="response-phase">
-          <h3>Contain</h3>
+          <h3 id="contain-heading">Contain</h3>
           <span id="contain-status" class="badge" data-tone="neutral">Pending</span>
           <p id="contain-detail">Worker state and blocked writes appear here.</p>
           <p id="contain-proof" class="response-proof" hidden></p>
         </li>
         <li class="response-phase">
-          <h3>Remove artifact</h3>
+          <h3 id="remove-heading">Remove artifact</h3>
           <span id="remove-status" class="badge" data-tone="neutral">Pending</span>
           <p id="remove-detail">Quarantine and removal evidence appear here.</p>
           <p id="remove-proof" class="response-proof" hidden></p>
@@ -195,6 +206,7 @@
           <span id="verify-status" class="badge" data-tone="neutral" role="status">Pending</span>
           <p id="verify-detail">File checks and healthy worker progress appear here.</p>
           <p id="verify-proof" class="response-proof" hidden></p>
+          <p id="verify-search" class="response-proof" hidden></p>
         </li>
       </ol>
     </section>
@@ -303,12 +315,19 @@
 
   <template id="live-job-template">
     <li class="live-job">
+      <p class="panel-meta live-job-role">Independent worker</p>
       <div class="live-job-head">
         <strong class="live-job-name"></strong>
-        <span class="badge live-job-state" data-tone="success">Running</span>
+        <div class="live-job-badges">
+          <span class="badge live-job-state" data-tone="success">Running</span>
+          <span class="badge live-job-output" hidden></span>
+        </div>
       </div>
       <p class="live-job-result"></p>
-      <p class="live-job-count"></p>
+      <div class="live-job-meta">
+        <p class="live-job-input" hidden>Input <code></code></p>
+        <p class="live-job-count"></p>
+      </div>
     </li>
   </template>
 

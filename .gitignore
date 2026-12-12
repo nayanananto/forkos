@@ -4,4 +4,5 @@
 .forkos/
 __pycache__/
 .pytest_cache/
+.hypothesis/
 

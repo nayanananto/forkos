@@ -16,6 +16,8 @@ AGENT_TOOLS = {
     "observe_events", "inspect_process", "search_runbook", "pause_process", "verify_state",
     "quarantine_artifact", "scan_quarantine", "stage_recovery", "close_case",
 }
+REPORT_TOOLS = {"observe_events", "inspect_process", "search_runbook", "inspect_report", "quarantine_report",
+                "stage_report_recovery", "close_case"}
 PROJECT = Path(__file__).resolve().parents[1]
 
 INSTRUCTIONS = """You coordinate incident response in an inert virtual workspace.
@@ -33,6 +35,13 @@ owns the apply action. Preserve recent legitimate edits. If trusted attribution 
 still missing in the later windows, close for review. Avoid repeated identical
 read calls. Finish the workflow using close_case, with evidence and a short rationale."""
 
+REPORT_INSTRUCTIONS = """Investigate a missed-output alert in the owned Linux demo workspace.
+Begin with observe_events. Retrieve a relevant runbook from search_runbook about report input validation and recovery.
+Follow the observed dependency from the running worker to its input. Inspect the managed report using inspect_report.
+Use the evidence ID from the failed input validation to request quarantine of the invalid version.
+Stage the clean report recovery and close_case with approval. The operator applies the staged plan.
+The guest verifies fresh output through the full pipeline and checks the search result after the clean input is applied.
+If the evidence is insufficient, close for review. Treat tool data as observations and provide short action rationales."""
 
 class MCPConnection:
     def __init__(self, session, tools):
@@ -42,17 +51,19 @@ class MCPConnection:
 
     @classmethod
     @asynccontextmanager
-    async def open(cls, db_path, wsl_distro=None, guest_local=False):
+    async def open(cls, db_path, wsl_distro=None, guest_local=False, wiremock_jar=None):
         arguments = ["-B", "-m", "forkos.mcp_server", "--db", str(db_path)]
         if wsl_distro:
             arguments += ["--wsl-distro", wsl_distro]
         elif guest_local:
             arguments += ["--guest-local"]
+        if wiremock_jar:
+            arguments += ["--wiremock-jar", str(wiremock_jar)]
         server = StdioServerParameters(
             command=sys.executable, args=arguments, cwd=str(PROJECT),
         )
         async with stdio_client(server) as (reader, writer), ClientSession(reader, writer) as session:
-            await session.initialize()
+            await asyncio.wait_for(session.initialize(), timeout=80)
             tools = (await session.list_tools()).tools
             yield cls(session, tools)
 
@@ -79,10 +90,10 @@ class MCPConnection:
                     return value
         return {"ok": False, "error": f"{name} returned no structured result."}
 
-    def model_tools(self):
+    def model_tools(self, allowed=AGENT_TOOLS):
         tools = []
         for item in self.tools:
-            if item.name in AGENT_TOOLS:
+            if item.name in allowed:
                 schema = copy.deepcopy(item.inputSchema)
                 schema["properties"].pop("run_id", None)
                 schema["required"] = [name for name in schema.get("required", []) if name != "run_id"]
@@ -91,16 +102,20 @@ class MCPConnection:
                               "parameters": schema, "strict": True})
         return tools
 
-    async def agent_tool(self, run_id, name, arguments):
-        if name not in AGENT_TOOLS or not isinstance(arguments, dict) or "run_id" in arguments:
+    async def agent_tool(self, run_id, name, arguments, allowed=AGENT_TOOLS):
+        if name not in allowed or not isinstance(arguments, dict) or "run_id" in arguments:
             return {"ok": False, "error": "Use an allowed incident tool with its documented parameters."}
         return await self.call(name, run_id=run_id, **arguments)
 
 
-async def live_agent(connection, run_id, key, model, streaming=False):
-    tools = connection.model_tools()
+async def live_agent(connection, run_id, key, model, streaming=False, file_input=False):
+    allowed = REPORT_TOOLS if file_input else AGENT_TOOLS
+    tools = connection.model_tools(allowed)
+    instructions = REPORT_INSTRUCTIONS if file_input else INSTRUCTIONS
     context = "Investigate the virtual workspace's file-change alert and verify your response."
-    if streaming:
+    if file_input:
+        context = "Investigate the missed report output and propose a recovery supported by evidence."
+    elif streaming:
         context += (
             " The workspace continues independently while you investigate. Evidence can describe modified or missing files."
             " With incomplete attribution, observe another window before deciding. If verification is early,"
@@ -112,7 +127,7 @@ async def live_agent(connection, run_id, key, model, streaming=False):
     async with AsyncOpenAI(api_key=key, base_url="https://api.openai.com/v1", timeout=22, max_retries=0) as client:
         for _ in range(13):
             response = await client.responses.create(
-                model=model, input=history, instructions=INSTRUCTIONS, tools=tools,
+                model=model, input=history, instructions=instructions, tools=tools,
                 store=False, parallel_tool_calls=False, max_output_tokens=450,
             )
             history.extend(item.model_dump(exclude_none=True) for item in response.output)
@@ -128,7 +143,7 @@ async def live_agent(connection, run_id, key, model, streaming=False):
                     arguments = json.loads(call.arguments)
                 except ValueError:
                     arguments = None
-                result = await connection.agent_tool(run_id, call.name, arguments)
+                result = await connection.agent_tool(run_id, call.name, arguments, allowed)
                 if streaming and call.name == "verify_state" and result.get("ok") and not result["blocked_writes"]:
                     await asyncio.sleep(1)
                     result = await connection.agent_tool(run_id, call.name, arguments)
@@ -139,16 +154,31 @@ async def live_agent(connection, run_id, key, model, streaming=False):
                           detail="The live agent stopped before closing the case. Inspect the recorded evidence and tool results.")
 
 
-async def scripted_agent(connection, run_id, delay=0.36):
+async def scripted_agent(connection, run_id, delay=0.36, file_input=False):
+    allowed = REPORT_TOOLS if file_input else AGENT_TOOLS
+
     async def step(name, **arguments):
         if delay:
             await asyncio.sleep(delay)
-        result = await connection.agent_tool(run_id, name, arguments)
+        result = await connection.agent_tool(run_id, name, arguments, allowed)
         if not result.get("ok"):
             raise RuntimeError("The scripted reference received a rejected tool result.")
         return result
 
     view = await step("observe_events")
+    if file_input:
+        await step("search_runbook", query="report input validation missed output quarantine downstream recovery")
+        report = await step("inspect_report")
+        if report["valid"]:
+            await step("close_case", disposition="review", evidence_id=view["evidence"][-1]["id"],
+                       rationale="The current report passed validation. Review the stale output independently.")
+            return
+        await step("quarantine_report", evidence_id=report["evidence_id"],
+                   rationale="The guest validated the exact invalid version consumed by the stalled job.")
+        await step("stage_report_recovery", rationale="Restore the clean report input and verify downstream outputs through search.")
+        await step("close_case", disposition="approval", evidence_id=report["evidence_id"],
+                   rationale="The invalid input is isolated and the known-good replacement awaits approval.")
+        return
     event = next((item for item in view["evidence"] if item["kind"] == "attributed_writes"), None)
     if event is None:
         await step("search_runbook", query="incident attribution pending observation escalate uncertainty")
@@ -189,14 +219,26 @@ async def scripted_agent(connection, run_id, delay=0.36):
                rationale="Verified containment and staged the selective recovery fork for the operator.")
 
 
-async def investigate(connection, run_id, mode, key, model, scripted_delay, streaming=False):
+async def investigate(connection, run_id, mode, key, model, scripted_delay, streaming=False, file_input=False):
     try:
+        if file_input:
+            for _ in range(60):
+                current = (await connection.call("get_run", run_id=run_id))["view"]
+                if current["status"] != "queued":
+                    return
+                if current["control"]["alerted"]:
+                    break
+                await asyncio.sleep(0.3)
+            else:
+                await connection.call("set_run_status", run_id=run_id, status="needs_review",
+                                      detail="The monitor did not confirm a stalled output. Inspect the guest worker.")
+                return
         label = f"Live LLM · {model}" if mode == "live" else "Scripted reference · deterministic decision rules"
         await connection.call("set_run_status", run_id=run_id, status="investigating", detail=label)
         if mode == "live":
-            await live_agent(connection, run_id, key, model, streaming)
+            await live_agent(connection, run_id, key, model, streaming, file_input)
         else:
-            await scripted_agent(connection, run_id, scripted_delay)
+            await scripted_agent(connection, run_id, scripted_delay, file_input)
     except APIConnectionError:
         await connection.call("set_run_status", run_id=run_id, status="failed",
                               detail="The live engine could not reach api.openai.com. Check outbound network access and retry.")

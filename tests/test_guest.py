@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from forkos.app import Settings, create_app
+from forkos.guest_worker import JOBS
 
 
 def test_linux_receipts_prove_containment_and_recovery(tmp_path):
@@ -28,7 +29,7 @@ def test_linux_receipts_prove_containment_and_recovery(tmp_path):
             time.sleep(0.15)
         assert workspace["guest"]["online"]
         assert workspace["guest"]["kernel"]
-        assert len({job["pid"] for job in workspace["jobs"]}) == 3
+        assert len({job["pid"] for job in workspace["jobs"]}) == len(JOBS)
         result = client.post("/api/live/inject", json={
             "kind": "missing", "target": "projects", "intensity": 8, "mode": "demo",
         })
@@ -51,7 +52,7 @@ def test_linux_receipts_prove_containment_and_recovery(tmp_path):
         proof = completed["control"]
         assert proof["process_state"] == "exited"
         assert proof["artifact"] == "removed"
-        assert proof["healthy_progress"] == proof["healthy_jobs"] == 3
+        assert proof["healthy_progress"] == proof["healthy_jobs"] == len(JOBS)
         assert proof["restored_files"] >= 2 and proof["verified"]
         assert completed["quarantine"][0]["removed"]
         assert any(item["status"] == "removed" and item["path"] == "/inbox/workspace-addon.sample"

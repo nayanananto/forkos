@@ -8,6 +8,7 @@ from contextlib import closing
 
 from . import replay
 from .guest_bridge import GuestBridgeError
+from .guest_worker import JOBS as GUEST_JOBS, REPORT_FIXTURES
 from .runtime import ACTIVE, ActionError, evidence, mark
 
 
@@ -41,9 +42,25 @@ class LiveWorkspace:
             db.execute("CREATE TABLE IF NOT EXISTS live_workspace (id INTEGER PRIMARY KEY, state TEXT)")
             db.execute("INSERT OR IGNORE INTO live_workspace VALUES (1, ?)", (json.dumps(initial),))
             live = self.load(db)
+            saved_jobs = {job["name"]: job for job in live["jobs"].values()}
+            if runtime.guest:
+                current_jobs = {}
+                for role, (name, relative_path, _) in GUEST_JOBS.items():
+                    job = saved_jobs.get(name) or {
+                        "id": f"P-{role}", "name": name, "identity": "approved", "status": "running",
+                        "writes": 0, "runs": 0, "last_result": "Waiting for first cycle",
+                    }
+                    current_jobs[job["id"]] = {**job, "output_state": "starting"}
+                    path = f"/{relative_path}"
+                    live["snapshot"].setdefault(path, f"Starting workspace output for {name}")
+                    live["files"].setdefault(path, live["snapshot"][path])
+                live["jobs"] = current_jobs
+            else:
+                live["jobs"] = {pid: job for pid, job in live["jobs"].items() if job["name"] in JOB_FILES}
+            self.save(db, live)
             if live["active"]:
                 state = runtime.load(db, live["active"])
-                if state.get("guest") and state["status"] in ACTIVE_CASES:
+                if (state.get("guest") or state.get("file_incident")) and state["status"] in ACTIVE_CASES:
                     state["status"], state["outcome"] = "needs_review", "review"
                     state["summary"] = "The console restarted. The tracked Linux fixture belonged to the earlier guest session."
                     mark(state, "system", "Guest session ended", state["summary"])
@@ -66,7 +83,9 @@ class LiveWorkspace:
             "active_run_id": live["active"] if state and state["status"] in ACTIVE_CASES else None,
             "active_status": state["status"] if state else None, "last_run_id": live["last"],
             "guest": {"configured": bool(guest), "online": bool(guest and guest.online and not live.get("guest_error")),
-                      "distribution": guest.distribution if guest else None, "kernel": guest.kernel if guest else None},
+                      "distribution": guest.distribution if guest else None, "kernel": guest.kernel if guest else None,
+                      "simulator": guest.simulator if guest else None,
+                      "simulator_version": guest.simulator_version if guest else None},
         }
 
     def get(self):
@@ -81,9 +100,12 @@ class LiveWorkspace:
                 for item in state["recovery"]["changes"]:
                     path = item["path"]
                     live["files"][path] = state["files"][path]["content"]
+                    if state.get("file_incident"):
+                        live["snapshot"][path] = live["files"][path]
             if self.guest_incident == state["id"]:
                 try:
-                    self.runtime.guest_call(state, "finish")
+                    operation = "report_finish" if state.get("file_incident") else "finish"
+                    self.runtime.guest_call(state, operation)
                 except ActionError as error:
                     self.event(live, "Linux guest cleanup", str(error), "action")
                 self.guest_incident = None
@@ -94,7 +116,7 @@ class LiveWorkspace:
         return state
 
     def inject(self, kind, target, intensity, mode, model):
-        if kind not in LIVE_CASES or target not in {"docs", "projects", "mixed"} or not 3 <= intensity <= 12:
+        if kind not in LIVE_CASES | REPORT_FIXTURES or target not in {"docs", "projects", "mixed"} or not 3 <= intensity <= 12:
             raise ActionError("Choose a supported incident profile.")
         with closing(self.runtime.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -103,6 +125,8 @@ class LiveWorkspace:
             if self.retire(live, previous):
                 raise ActionError("Finish the active investigation or apply its recovery before injecting another case.")
             seed = secrets.randbelow(2**32)
+            if kind in REPORT_FIXTURES:
+                return self.inject_report(db, live, kind, seed, mode, model)
             prefixes = ("/docs/", "/projects/") if target == "mixed" else (f"/{target}/",)
             paths = [path for path in live["snapshot"] if path.startswith(prefixes)]
             paths = random.Random(seed).sample(paths, intensity)
@@ -138,6 +162,55 @@ class LiveWorkspace:
             self.event(live, "Incident injected", f"{len(paths)} virtual paths in the selected fixture.", "alert")
             self.save(db, live)
             return self.runtime.public(state)
+
+    def inject_report(self, db, live, kind, seed, mode, model):
+        if not self.runtime.guest or live.get("guest_error"):
+            raise ActionError("The report exercise requires a connected Linux guest.")
+        if not all(job.get("output_state") == "healthy" for job in live["jobs"].values()):
+            raise ActionError("Wait for all six Linux jobs to produce their first healthy output.")
+        processes = {pid: dict(job) for pid, job in live["jobs"].items()}
+        case = f"live_{kind}"
+        state = self.runtime.session(case, case, seed, mode, model, dict(live["snapshot"]), processes, {})
+        receipt = self.runtime.guest_call(state, "report_start", kind=kind)
+        self.guest_incident = state["id"]
+        path = receipt["path"]
+        state["baseline"][path] = receipt["backup_content"]
+        state["files"][path] = {"content": receipt["fixture_content"], "actor": None, "status": "updated"}
+        state["stream"] = {"kind": kind}
+        state["file_incident"] = {
+            "path": path, "backup_hash": receipt["backup_hash"], "fixture_hash": receipt["fixture_hash"],
+            "misses": 0, "last_poll": -1, "alerted": False, "restored_outputs": [],
+            "monitor_job": "Validator", "simulator": receipt["simulator"],
+            "simulator_version": receipt["simulator_version"],
+        }
+        state["summary"] = "Report fixture loaded. Waiting for the worker monitor to detect missed output."
+        mark(state, "system", "Report fixture loaded",
+             f"{receipt['simulator']} will supply the demo input. Monitoring two missed Validator cycles.",
+             data={"simulator": receipt["simulator"], "version": receipt["simulator_version"]})
+        self.runtime.insert(db, state)
+        live["active"] = live["last"] = state["id"]
+        live["last_status"] = state["status"]
+        self.event(live, "Report fixture injected", f"{receipt['simulator']} supplied the named report fixture.", "action")
+        self.save(db, live)
+        return self.runtime.public(state)
+
+    def monitor_report(self, live, state):
+        incident = state["file_incident"]
+        worker = next(job for job in live["jobs"].values() if job["name"] == incident["monitor_job"])
+        if incident["alerted"] or worker.get("polls", 0) == incident["last_poll"]:
+            return
+        incident["last_poll"] = worker.get("polls", 0)
+        if worker.get("output_state") != "blocked" or worker["status"] != "running":
+            incident["misses"] = 0
+            return
+        incident["misses"] += 1
+        if incident["misses"] >= 2:
+            incident["alerted"] = True
+            detail = "Validator is running but missed two output cycles. Trace the report from its source through search."
+            state["summary"] = detail
+            evidence(state, "output_stalled", detail, process_id=worker["id"], paths=[incident["path"]])
+            mark(state, "alert", "Worker output stalled", detail)
+            self.event(live, "Worker output stalled", detail, "alert")
 
     def emit(self, live, state, count):
         stream = state["stream"]
@@ -177,7 +250,7 @@ class LiveWorkspace:
                 self.event(live, state["status"].replace("_", " ").capitalize(), state["summary"], "action")
                 live["last_status"] = state["status"]
             try:
-                background = self.background(live)
+                background = self.background(live, state)
                 live.pop("guest_error", None)
             except GuestBridgeError as error:
                 background = []
@@ -187,24 +260,28 @@ class LiveWorkspace:
             if state:
                 state["tick"] += 1
                 for job, path, text in background:
+                    if path == state.get("file_incident", {}).get("path"):
+                        continue
                     self.runtime.write(state, job["id"], [path], contents=text)
-                if state.get("guest"):
+                if state.get("guest") or state.get("file_incident"):
                     for job in live["jobs"].values():
                         state["processes"][job["id"]].update(job)
                 if state["tick"] == 2 or state["tick"] % 5 == 0:
                     for job, path, _ in background:
                         evidence(state, "healthy_job", f"{job['name']} completed its background cycle.",
                                  process_id=job["id"], paths=[path])
-                if live.get("guest_error") and state.get("guest"):
+                if live.get("guest_error") and (state.get("guest") or state.get("file_incident")):
                     state["status"], state["outcome"] = "needs_review", "review"
                     state["summary"] = live["guest_error"]
                     mark(state, "error", "Linux guest disconnected", state["summary"])
+                elif state.get("file_incident"):
+                    self.monitor_report(live, state)
                 elif state["status"] in ACTIVE and state["tick"] % 2 == 0:
                     self.emit(live, state, 1)
                 self.runtime.save(db, state)
             self.save(db, live)
 
-    def background(self, live):
+    def background(self, live, state):
         jobs = list(live["jobs"].values())
         guest = self.runtime.guest
         if guest:
@@ -214,14 +291,19 @@ class LiveWorkspace:
                 current = by_name[job["name"]]
                 moved = current["pid"] != job.get("pid") or current["runs"] > job["runs"]
                 job.update(pid=current["pid"], runs=current["runs"], writes=current["runs"],
-                           status=current["status"], last_result=current["last_result"])
-                if moved and current.get("path"):
+                           status=current["status"], last_result=current["last_result"],
+                           output_state=current.get("output_state", "starting"), polls=current.get("polls", 0),
+                           reason=current.get("reason"), input_path=current.get("input_path"))
+                if moved and current.get("path") and "content" in current:
                     events.append((job, current["path"], current["content"]))
         else:
             job = jobs[(live["tick"] - 1) % len(jobs)]
             for simulated in jobs:
                 simulated.pop("pid", None)
                 simulated["status"] = "running"
+                simulated["output_state"] = "healthy"
+                simulated.pop("reason", None)
+                simulated.pop("input_path", None)
             path, caption = JOB_FILES[job["name"]]
             job["runs"] += 1
             job["writes"] += 1
@@ -229,6 +311,7 @@ class LiveWorkspace:
             events = [(job, path, f"{caption} · virtual revision {job['runs']}")]
         for job, path, text in events:
             live["files"][path] = text
-            live["snapshot"][path] = text
+            if not (state and state.get("file_incident")) or job["name"] == "Notes Editor":
+                live["snapshot"][path] = text
             self.event(live, job["name"], f"{job['last_result']} · cycle {job['runs']}")
         return events

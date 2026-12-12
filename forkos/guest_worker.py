@@ -1,28 +1,118 @@
 """Linux guest supervisor for owned demo processes and inert fixture records."""
 
+import base64
 import hashlib
 import json
 import os
 import platform
 import re
+import secrets
+import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 
 JOBS = {
-    "sync": ("Snapshot Sync", "exports/live-report.txt", "Copied the current report"),
-    "notes": ("Notes Editor", "notes/live-draft.md", "Saved a draft revision"),
+    "source": ("Report Source", "reports/latest.json", "Published a report from the mock source"),
+    "sync": ("Snapshot Sync", "exports/report-intake.json", "Copied the report to intake"),
+    "validator": ("Validator", "exports/live-report.txt", "Validated and published the report"),
     "index": ("Index Worker", "index/workspace-index.txt", "Indexed the project filenames"),
+    "search": ("Search Service", "search/latest.json", "Queried the current index"),
+    "notes": ("Notes Editor", "notes/live-draft.md", "Saved a draft revision"),
 }
+REPORT_OUTPUTS = ("Snapshot Sync", "Validator", "Index Worker", "Search Service")
+SEARCH_QUERY = "daily workspace report"
 ARTIFACT = b"FORKOS_DEMO_INDICATOR_V1: inert text for the fixture scanner"
+REPORT_PATH = "/reports/latest.json"
+REPORT_VERSION = 10
+REPORT_FIXTURES = {"report_missing_field", "report_wrong_type", "report_stale"}
+GOOD_REPORT = {"version": REPORT_VERSION, "title": "Daily workspace report", "items": ["sample project activity"]}
+LOOPBACK_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class GuestError(ValueError):
     pass
+
+
+class WireMock:
+    def __init__(self, root, jar):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        self.url = f"http://127.0.0.1:{port}"
+        credentials = "forkos:" + secrets.token_hex(16)
+        self.auth = "Basic " + base64.b64encode(credentials.encode()).decode()
+        self.mapping = str(uuid.uuid4())
+        directory = root / "wiremock"
+        directory.mkdir()
+        # Java loads its classes on demand. Keep reads on the guest filesystem under WSL.
+        local_jar = directory / "wiremock-standalone.jar"
+        try:
+            shutil.copyfile(jar, local_jar)
+        except OSError as error:
+            raise GuestError("The Linux guest could not read the configured WireMock JAR.") from error
+        try:
+            self.process = subprocess.Popen(
+                ["java", "-Xms24m", "-Xmx192m", "-XX:ActiveProcessorCount=2", "-jar", str(local_jar),
+                 "--bind-address", "127.0.0.1", "--port", str(port), "--root-dir", str(directory),
+                 "--admin-api-basic-auth", credentials, "--no-request-journal"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except OSError as error:
+            raise GuestError("The Linux guest could not launch Java for WireMock.") from error
+        try:
+            deadline = time.monotonic() + 35
+            while time.monotonic() < deadline and self.process.poll() is None:
+                try:
+                    self.version = self.admin("/__admin/version", timeout=1.5)["version"]
+                except (OSError, ValueError, KeyError):
+                    time.sleep(0.2)
+                else:
+                    break
+            else:
+                status = self.process.poll()
+                detail = f"Java exited with status {status}." if status is not None else "The loopback API did not respond."
+                raise GuestError(f"WireMock did not start. {detail}")
+            try:
+                self.set_report(json.dumps(GOOD_REPORT, sort_keys=True).encode(), initial=True)
+            except (OSError, ValueError) as error:
+                raise GuestError("WireMock started but its report stub could not be installed.") from error
+        except Exception:
+            self.close()
+            raise
+
+    def admin(self, path, method="GET", body=None, timeout=7):
+        request = urllib.request.Request(self.url + path, data=json.dumps(body).encode() if body else None,
+                                         method=method, headers={"Authorization": self.auth,
+                                                                 "Content-Type": "application/json"})
+        with LOOPBACK_HTTP.open(request, timeout=timeout) as response:
+            payload = response.read()
+            return json.loads(payload) if payload else {}
+
+    def set_report(self, report, initial=False):
+        path = "/__admin/mappings"
+        self.admin(path if initial else f"{path}/{self.mapping}", "POST" if initial else "PUT", {
+            "id": self.mapping, "request": {"method": "GET", "urlPath": "/report"},
+            "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "body": report.decode()},
+        })
+
+    def close(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=3)
 
 
 def sha(data):
@@ -35,38 +125,145 @@ def replace(path, data):
     pending.replace(path)
 
 
+def validate_report(body):
+    try:
+        report = json.loads(body)
+    except (ValueError, UnicodeError) as error:
+        raise GuestError("Report is not valid JSON.") from error
+    if not isinstance(report, dict) or not {"version", "title", "items"}.issubset(report):
+        raise GuestError("Report is missing required fields.")
+    if (type(report["version"]) is not int or not isinstance(report["title"], str)
+            or not isinstance(report["items"], list) or not all(isinstance(item, str) for item in report["items"])):
+        raise GuestError("Report has a field with the wrong type.")
+    if report["version"] < REPORT_VERSION:
+        raise GuestError("Report version is older than the accepted demo version.")
+    return report
+
+
+def report_fixture(kind):
+    report = dict(GOOD_REPORT)
+    if kind == "report_missing_field":
+        del report["items"]
+    elif kind == "report_wrong_type":
+        report["version"] = str(REPORT_VERSION)
+    elif kind == "report_stale":
+        report["version"] -= 1
+    else:
+        raise GuestError("Unknown demo report fixture.")
+    return json.dumps(report, sort_keys=True).encode()
+
+
+def read_heartbeat(root, role):
+    path = root / "heartbeat" / f"{role}.json"
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return {"runs": 0, "polls": 0, "last_result": "Starting", "output_state": "starting"}
+
+
+@contextmanager
+def source_lock(root):
+    # The source and supervisor use the same Linux lock for publish and quarantine.
+    import fcntl
+    with (root / "heartbeat" / "report.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def source_output(root):
+    if (root / "heartbeat" / "input-held").exists():
+        raise GuestError("Report publication waits for operator-approved recovery.")
+    endpoint = root / "report-endpoint"
+    if endpoint.is_file():
+        url = endpoint.read_text()
+        if not re.fullmatch(r"http://127\.0\.0\.1:\d{1,5}/report", url):
+            raise GuestError("The report source must use the managed loopback endpoint.")
+        try:
+            with LOOPBACK_HTTP.open(url, timeout=1.2) as response:
+                body = response.read(4097)
+        except OSError as error:
+            raise GuestError("The WireMock report endpoint is unavailable.") from error
+        if len(body) > 4096:
+            raise GuestError("The mock report is larger than the managed input size.")
+    else:
+        body = (root / "mock-report.json").read_bytes()
+    return body.decode(), sha(body)
+
+
+def upstream_file(root, upstream):
+    receipt = read_heartbeat(root, upstream)
+    if receipt["output_state"] != "healthy":
+        raise GuestError(f"Waiting for output from {JOBS[upstream][0]}.")
+    body = (root / JOBS[upstream][1]).read_bytes()
+    if sha(body) != receipt["hash"]:
+        raise GuestError(f"Waiting for a stable output from {JOBS[upstream][0]}.")
+    return body, receipt["source_hash"]
+
+
+def job_output(root, role, revision):
+    if role == "sync":
+        body, digest = upstream_file(root, "source")
+        return body.decode(), digest
+    if role == "validator":
+        body, digest = upstream_file(root, "sync")
+        report = validate_report(body)
+        text = f"{report['title']}\nReport version {report['version']}\nValidation cycle {revision}\n"
+        return text, digest
+    if role == "index":
+        report, digest = upstream_file(root, "validator")
+        entries = sorted(entry.name for entry in (root / "projects").glob("asset-*.txt"))
+        text = f"# File index revision {revision}\n" + report.decode() + "\n".join(entries) + "\n"
+        return text, digest
+    if role == "search":
+        index, digest = upstream_file(root, "index")
+        matches = sum(SEARCH_QUERY in line.casefold() for line in index.decode().splitlines())
+        return json.dumps({"query": SEARCH_QUERY, "matches": matches, "source_hash": digest,
+                           "index_hash": sha(index), "search_cycle": revision}), digest
+    return f"Demo draft\nAutosave revision {revision} at {time.time():.3f}\n", None
+
+
 def worker(root, role):
-    tick = 0
+    runs = polls = 0
     while True:
-        tick += 1
+        polls += 1
         if role == "fixture":
-            path = None
-            result = "Inert fixture heartbeat"
+            runs += 1
+            payload = {"runs": runs, "polls": polls, "last_result": "Inert fixture heartbeat"}
         else:
             _, path, result = JOBS[role]
-            if role == "sync":
-                text = (root / "seed-report.txt").read_text(encoding="utf-8") + f"Sync cycle {tick}\n"
-            elif role == "notes":
-                text = f"Demo draft\nAutosave revision {tick} at {time.time():.3f}\n"
-            else:
-                entries = sorted(entry.name for entry in (root / "projects").glob("asset-*.txt"))
-                text = f"# File index revision {tick}\n" + "\n".join(entries) + "\n"
-            replace(root / path, text.encode())
-        payload = {"runs": tick, "last_result": result, "path": f"/{path}" if path else None}
-        if path:
-            payload["content"] = text
-            payload["hash"] = sha(text.encode())
+            payload = {"polls": polls, "path": f"/{path}", "output_state": "healthy", "last_result": result}
+            inputs = {"source": "WireMock /report" if (root / "report-endpoint").is_file() else "Local report fixture",
+                      "sync": REPORT_PATH, "validator": "/" + JOBS["sync"][1],
+                      "index": "/" + JOBS["validator"][1], "search": "/" + JOBS["index"][1]}
+            if role in inputs:
+                payload["input_path"] = inputs[role]
+            try:
+                if role == "source":
+                    with source_lock(root):
+                        text, source_hash = source_output(root)
+                        replace(root / path, text.encode())
+                else:
+                    text, source_hash = job_output(root, role, runs + 1)
+                    replace(root / path, text.encode())
+                runs += 1
+                payload.update(content=text, hash=sha(text.encode()), source_hash=source_hash)
+            except (GuestError, OSError, UnicodeError) as error:
+                reason = str(error) if isinstance(error, GuestError) else "The demo input is unavailable."
+                payload.update(output_state="blocked", reason=reason, last_result=reason)
+            payload["runs"] = runs
         replace(root / "heartbeat" / f"{role}.json", json.dumps(payload).encode())
-        time.sleep(0.7 if role == "fixture" else 1.05)
+        time.sleep(0.65)
 
 
 class Guest:
-    def __init__(self, root):
+    def __init__(self, root, wiremock_jar=None):
         self.root = root
         self.children = {}
         self.incident = None
+        self.report_case = None
+        self.mock = None
         self.baseline = {}
-        for folder in ("docs", "projects", "exports", "notes", "index", "inbox", "quarantine", "heartbeat"):
+        for folder in ("docs", "projects", "exports", "notes", "index", "inbox", "quarantine", "heartbeat", "reports", "search"):
             (root / folder).mkdir(parents=True, exist_ok=True)
         for directory, label in (("docs", "brief"), ("projects", "asset")):
             for number in range(1, 13):
@@ -74,11 +271,16 @@ class Guest:
                 body = f"Known-good contents for {path}\n".encode()
                 self.baseline[path] = body
                 (root / path[1:]).write_bytes(body)
-        (root / "seed-report.txt").write_text("Daily workspace report\n", encoding="utf-8")
+        clean = json.dumps(GOOD_REPORT, sort_keys=True).encode()
+        (root / REPORT_PATH[1:]).write_bytes(clean)
+        (root / "mock-report.json").write_bytes(clean)
         try:
+            if wiremock_jar:
+                self.mock = WireMock(root, wiremock_jar)
+                (root / "report-endpoint").write_text(self.mock.url + "/report")
             for role in JOBS:
                 self.children[role] = self.spawn(role)
-        except OSError:
+        except (OSError, GuestError):
             self.close()
             raise
 
@@ -102,13 +304,14 @@ class Guest:
         snapshots = []
         for role, (name, _, _) in JOBS.items():
             process = self.children[role]
-            heartbeat = self.root / "heartbeat" / f"{role}.json"
-            info = json.loads(heartbeat.read_text()) if heartbeat.is_file() else {"runs": 0, "last_result": "Starting"}
+            info = read_heartbeat(self.root, role)
             snapshots.append({"name": name, "pid": process.pid, "status": self.proc_state(process), **info})
         return snapshots
 
     def health(self):
-        return {"kernel": platform.release(), "jobs": self.jobs()}
+        return {"kernel": platform.release(), "jobs": self.jobs(),
+                "simulator": "WireMock" if self.mock else "Local fixture",
+                "simulator_version": self.mock.version if self.mock else None}
 
     def current(self, run_id):
         if self.incident is None or self.incident["run_id"] != run_id:
@@ -116,6 +319,8 @@ class Guest:
         return self.incident
 
     def start(self, run_id):
+        if self.report_case:
+            raise GuestError("Finish the report exercise first.")
         if not re.fullmatch(r"[0-9a-f]{12}", run_id):
             raise GuestError("Unexpected incident reference.")
         if self.incident:
@@ -188,7 +393,7 @@ class Guest:
         jobs = self.jobs()
         progressed = sum(job["status"] == "running" and job["runs"] > incident["pause_jobs"][job["name"]] for job in jobs)
         if progressed != len(JOBS):
-            raise GuestError("Wait for the three approved workers to report another cycle before applying recovery.")
+            raise GuestError("Wait for all approved workers to report another cycle before applying recovery.")
         for path in paths:
             replace(self.root / path[1:], self.baseline[path])
         hashes = {path: sha((self.root / path[1:]).read_bytes()) for path in paths}
@@ -213,6 +418,110 @@ class Guest:
         self.incident = None
         return {}
 
+    def report_start(self, run_id, kind):
+        if self.incident or self.report_case or not re.fullmatch(r"[0-9a-f]{12}", run_id):
+            raise GuestError("Finish the previous guest exercise first.")
+        path = self.root / REPORT_PATH[1:]
+        fixture = report_fixture(kind)
+        with source_lock(self.root):
+            backup = path.read_bytes()
+            validate_report(backup)
+            self.publish(fixture)
+            self.report_case = {
+                "id": run_id, "backup": backup, "fixture_hash": sha(fixture),
+                "path": path, "isolated": self.root / "quarantine" / f"{run_id}-report.json",
+            }
+        return {"path": REPORT_PATH, "backup_hash": sha(backup), "fixture_hash": sha(fixture),
+                "backup_content": backup.decode(), "fixture_content": fixture.decode(),
+                "simulator": "WireMock" if self.mock else "Local fixture",
+                "simulator_version": self.mock.version if self.mock else None}
+
+    def publish(self, body):
+        if self.mock:
+            self.mock.set_report(body)
+        else:
+            replace(self.root / "mock-report.json", body)
+
+    def current_report(self, run_id):
+        if not self.report_case or self.report_case["id"] != run_id:
+            raise GuestError("The guest does not have this report exercise.")
+        return self.report_case
+
+    def report_inspect(self, run_id):
+        report = self.current_report(run_id)
+        original = report["path"]
+        source = original if original.exists() else report["isolated"]
+        body = source.read_bytes()
+        try:
+            validate_report(body)
+        except GuestError as error:
+            return {"path": REPORT_PATH, "hash": sha(body), "valid": False, "reason": str(error),
+                    "dependent_jobs": list(REPORT_OUTPUTS)}
+        return {"path": REPORT_PATH, "hash": sha(body), "valid": True, "reason": "Report passed validation."}
+
+    def report_quarantine(self, run_id, digest):
+        report = self.current_report(run_id)
+        with source_lock(self.root):
+            inspected = self.report_inspect(run_id)
+            if inspected["valid"] or inspected["hash"] != digest or digest != report["fixture_hash"]:
+                raise GuestError("The validated input evidence does not match the owned invalid fixture.")
+            (self.root / "heartbeat" / "input-held").touch()
+            if report["path"].exists() and not report["isolated"].exists():
+                report["path"].replace(report["isolated"])
+            if report["path"].exists() or sha(report["isolated"].read_bytes()) != digest:
+                raise GuestError("The invalid report could not be isolated.")
+        return {"path": REPORT_PATH, "hash": digest, "quarantined": True}
+
+    def report_recover(self, run_id):
+        report = self.current_report(run_id)
+        expected = sha(report["backup"])
+        if not report["isolated"].exists() or sha(report["isolated"].read_bytes()) != report["fixture_hash"]:
+            raise GuestError("Quarantine the invalid input before restoring the report.")
+        if "before" not in report:
+            with source_lock(self.root):
+                if report["path"].exists():
+                    raise GuestError("A newer input arrived. Review it before restoring the report.")
+                self.publish(report["backup"])
+                report["before"] = {job["name"]: job["runs"] for job in self.jobs()}
+                replace(report["path"], report["backup"])
+                (self.root / "heartbeat" / "input-held").unlink(missing_ok=True)
+        elif sha(report["path"].read_bytes()) != expected:
+            raise GuestError("The active report changed after recovery was applied.")
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            jobs = self.jobs()
+            outputs = [job for job in jobs if job["name"] in REPORT_OUTPUTS]
+            if all(job["output_state"] == "healthy" and job["source_hash"] == expected
+                   and job["runs"] >= report["before"][job["name"]] + 2 for job in outputs):
+                if sha(report["path"].read_bytes()) != expected:
+                    raise GuestError("The recovered input changed during verification.")
+                healthy = [j for j in jobs if j["status"] == "running" and j["output_state"] == "healthy"]
+                if len(healthy) == len(JOBS) and all(sha((self.root / j["path"][1:]).read_bytes()) == j["hash"]
+                                                     for j in healthy):
+                    search = json.loads(next(j["content"] for j in outputs if j["name"] == "Search Service"))
+                    if search["source_hash"] != expected or search["matches"] < 1:
+                        raise GuestError("The search result does not contain a match from the recovered report.")
+                    return {"path": REPORT_PATH, "hash": expected, "restored_outputs": [j["name"] for j in outputs],
+                            "healthy_jobs": len(healthy), "fresh_cycles": 2,
+                            "search_query": search["query"], "search_matches": search["matches"],
+                            "outputs": [{key: j[key] for key in ("name", "path", "hash", "content", "runs")}
+                                        for j in healthy]}
+            time.sleep(0.12)
+        raise GuestError("The clean input is installed. Wait for two new output cycles and verify again.")
+
+    def report_finish(self, run_id):
+        report = self.current_report(run_id)
+        with source_lock(self.root):
+            if "before" not in report:
+                self.publish(report["backup"])
+            if report["path"].exists() and sha(report["path"].read_bytes()) == report["fixture_hash"]:
+                report["path"].replace(report["isolated"])
+            if not report["path"].exists():
+                replace(report["path"], report["backup"])
+            (self.root / "heartbeat" / "input-held").unlink(missing_ok=True)
+        self.report_case = None
+        return {}
+
     @staticmethod
     def stop(process):
         if process.poll() is None:
@@ -220,18 +529,29 @@ class Guest:
         process.wait(timeout=5)
 
     def close(self):
-        if self.incident:
-            self.stop(self.incident["worker"])
-        for child in self.children.values():
-            self.stop(child)
+        try:
+            if self.incident:
+                self.stop(self.incident["worker"])
+            for child in self.children.values():
+                self.stop(child)
+        finally:
+            if self.mock:
+                self.mock.close()
 
 
-def serve():
+def serve(wiremock_jar=None):
     if platform.system() != "Linux":
         raise SystemExit("ForkOS guest workers require a Linux kernel.")
     with tempfile.TemporaryDirectory(prefix="forkos-guest-") as directory:
-        guest = Guest(Path(directory) / "workspace")
-        operations = {name: getattr(guest, name) for name in ("health", "start", "status", "pause", "quarantine", "recover", "finish")}
+        try:
+            guest = Guest(Path(directory) / "workspace", wiremock_jar)
+        except GuestError as error:
+            print(json.dumps({"ok": False, "error": str(error)}), flush=True)
+            return
+        operations = {name: getattr(guest, name) for name in (
+            "health", "start", "status", "pause", "quarantine", "recover", "finish",
+            "report_start", "report_inspect", "report_quarantine", "report_recover", "report_finish",
+        )}
         try:
             print(json.dumps({"ok": True, **guest.health()}), flush=True)
             for line in sys.stdin:
@@ -253,4 +573,7 @@ if __name__ == "__main__":
             raise SystemExit("The worker must use its managed guest workspace.")
         worker(root, sys.argv[2])
     else:
-        serve()
+        arguments = sys.argv[1:]
+        if arguments and (len(arguments) != 2 or arguments[0] != "--wiremock-jar"):
+            raise SystemExit("Expected --wiremock-jar <standalone jar>.")
+        serve(Path(arguments[1]).resolve() if arguments else None)
