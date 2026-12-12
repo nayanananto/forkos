@@ -33,6 +33,8 @@ REPORT_OUTPUTS = ("Snapshot Sync", "Validator", "Index Worker", "Search Service"
 SEARCH_QUERY = "daily workspace report"
 ARTIFACT = b"FORKOS_DEMO_INDICATOR_V1: inert text for the fixture scanner"
 REPORT_PATH = "/reports/latest.json"
+INTAKE_PATH = "/" + JOBS["sync"][1]
+REPORT_INPUTS = {REPORT_PATH: "source", INTAKE_PATH: "sync"}
 REPORT_VERSION = 10
 REPORT_FIXTURES = {"report_missing_field", "report_wrong_type", "report_stale"}
 GOOD_REPORT = {"version": REPORT_VERSION, "title": "Daily workspace report", "items": ["sample project activity"]}
@@ -98,11 +100,11 @@ class WireMock:
             payload = response.read()
             return json.loads(payload) if payload else {}
 
-    def set_report(self, report, initial=False):
+    def set_report(self, report, initial=False, status=200):
         path = "/__admin/mappings"
         self.admin(path if initial else f"{path}/{self.mapping}", "POST" if initial else "PUT", {
             "id": self.mapping, "request": {"method": "GET", "urlPath": "/report"},
-            "response": {"status": 200, "headers": {"Content-Type": "application/json"}, "body": report.decode()},
+            "response": {"status": status, "headers": {"Content-Type": "application/json"}, "body": report.decode()},
         })
 
     def close(self):
@@ -170,8 +172,8 @@ def source_lock(root):
         yield
 
 
-def source_output(root):
-    if (root / "heartbeat" / "input-held").exists():
+def source_output(root, respect_hold=True):
+    if respect_hold and (root / "heartbeat" / "source-held").exists():
         raise GuestError("Report publication waits for operator-approved recovery.")
     endpoint = root / "report-endpoint"
     if endpoint.is_file():
@@ -181,11 +183,15 @@ def source_output(root):
         try:
             with LOOPBACK_HTTP.open(url, timeout=1.2) as response:
                 body = response.read(4097)
+        except urllib.error.HTTPError as error:
+            raise GuestError(f"Report endpoint returned HTTP {error.code}.") from error
         except OSError as error:
             raise GuestError("The WireMock report endpoint is unavailable.") from error
         if len(body) > 4096:
             raise GuestError("The mock report is larger than the managed input size.")
     else:
+        if (root / "report-unavailable").exists():
+            raise GuestError("Local report service is unavailable.")
         body = (root / "mock-report.json").read_bytes()
     return body.decode(), sha(body)
 
@@ -202,6 +208,12 @@ def upstream_file(root, upstream):
 
 def job_output(root, role, revision):
     if role == "sync":
+        if (root / "heartbeat" / "sync-held").exists():
+            raise GuestError("Intake publication waits for operator-approved recovery.")
+        fixture = root / "intake-fixture.json"
+        if fixture.is_file():
+            body = fixture.read_bytes()
+            return body.decode(), sha(body)
         body, digest = upstream_file(root, "source")
         return body.decode(), digest
     if role == "validator":
@@ -241,6 +253,10 @@ def worker(root, role):
                 if role == "source":
                     with source_lock(root):
                         text, source_hash = source_output(root)
+                        replace(root / path, text.encode())
+                elif role == "sync":
+                    with source_lock(root):
+                        text, source_hash = job_output(root, role, runs + 1)
                         replace(root / path, text.encode())
                 else:
                     text, source_hash = job_output(root, role, runs + 1)
@@ -418,107 +434,168 @@ class Guest:
         self.incident = None
         return {}
 
-    def report_start(self, run_id, kind):
+    def report_start(self, run_id, kind, input_path=REPORT_PATH):
         if self.incident or self.report_case or not re.fullmatch(r"[0-9a-f]{12}", run_id):
             raise GuestError("Finish the previous guest exercise first.")
-        path = self.root / REPORT_PATH[1:]
-        fixture = report_fixture(kind)
+        if input_path not in REPORT_INPUTS:
+            raise GuestError("Use a managed report input path.")
         with source_lock(self.root):
-            backup = path.read_bytes()
-            validate_report(backup)
-            self.publish(fixture)
-            self.report_case = {
-                "id": run_id, "backup": backup, "fixture_hash": sha(fixture),
-                "path": path, "isolated": self.root / "quarantine" / f"{run_id}-report.json",
-            }
-        return {"path": REPORT_PATH, "backup_hash": sha(backup), "fixture_hash": sha(fixture),
-                "backup_content": backup.decode(), "fixture_content": fixture.decode(),
+            source_backup = (self.root / REPORT_PATH[1:]).read_bytes()
+            clean = validate_report(source_backup)
+            targets = {}
+            outage = kind == "report_outage"
+            if outage:
+                self.publish(source_backup, status=503)
+            elif kind == "report_normal":
+                self.publish(json.dumps({**clean, "version": clean["version"] + 1}, sort_keys=True).encode())
+            else:
+                fixtures = ({REPORT_PATH: "report_missing_field", INTAKE_PATH: "report_wrong_type"}
+                            if kind == "report_integrity" else {input_path: kind})
+                for relative, fault in fixtures.items():
+                    path = self.root / relative[1:]
+                    producer = REPORT_INPUTS[relative]
+                    backup = path.read_bytes()
+                    validate_report(backup)
+                    fixture = report_fixture(fault)
+                    targets[relative] = {
+                        "path": path, "producer": producer, "backup": backup, "fixture": fixture,
+                        "held": self.root / "heartbeat" / f"{producer}-held",
+                        "isolated": self.root / "quarantine" / f"{run_id}-{producer}.json",
+                    }
+                for target in targets.values():
+                    if target["producer"] == "source":
+                        self.publish(target["fixture"])
+                    else:
+                        replace(self.root / "intake-fixture.json", target["fixture"])
+            self.report_case = {"id": run_id, "source_backup": source_backup, "input_path": input_path,
+                                "targets": targets, "outage": outage}
+        return {"targets": {relative: {"backup_hash": sha(item["backup"]), "fixture_hash": sha(item["fixture"]),
+                                       "backup_content": item["backup"].decode(), "fixture_content": item["fixture"].decode()}
+                            for relative, item in targets.items()},
                 "simulator": "WireMock" if self.mock else "Local fixture",
                 "simulator_version": self.mock.version if self.mock else None}
 
-    def publish(self, body):
+    def publish(self, body, status=200):
         if self.mock:
-            self.mock.set_report(body)
+            self.mock.set_report(body, status=status)
+        elif status != 200:
+            (self.root / "report-unavailable").touch()
         else:
             replace(self.root / "mock-report.json", body)
+            (self.root / "report-unavailable").unlink(missing_ok=True)
 
     def current_report(self, run_id):
         if not self.report_case or self.report_case["id"] != run_id:
             raise GuestError("The guest does not have this report exercise.")
         return self.report_case
 
-    def report_inspect(self, run_id):
+    def report_inspect(self, run_id, path=None):
         report = self.current_report(run_id)
-        original = report["path"]
-        source = original if original.exists() else report["isolated"]
+        path = path or report["input_path"]
+        if path not in REPORT_INPUTS:
+            raise GuestError("Inspect a managed input from the observed report pipeline.")
+        source = self.root / path[1:]
+        target = report["targets"].get(path)
+        if not source.exists() and target and target["isolated"].exists():
+            source = target["isolated"]
         body = source.read_bytes()
         try:
             validate_report(body)
         except GuestError as error:
-            return {"path": REPORT_PATH, "hash": sha(body), "valid": False, "reason": str(error),
+            return {"path": path, "hash": sha(body), "valid": False, "reason": str(error),
                     "dependent_jobs": list(REPORT_OUTPUTS)}
-        return {"path": REPORT_PATH, "hash": sha(body), "valid": True, "reason": "Report passed validation."}
+        return {"path": path, "hash": sha(body), "valid": True, "reason": "Report passed validation."}
 
-    def report_quarantine(self, run_id, digest):
+    def report_probe(self, run_id):
+        self.current_report(run_id)
+        try:
+            source_output(self.root, respect_hold=False)
+        except GuestError as error:
+            return {"available": False, "reason": str(error)}
+        return {"available": True, "reason": "Report service returned a response."}
+
+    def report_quarantine(self, run_id, path, digest):
         report = self.current_report(run_id)
+        target = report["targets"].get(path)
+        if not target:
+            raise GuestError("The file is not an owned faulty input.")
         with source_lock(self.root):
-            inspected = self.report_inspect(run_id)
-            if inspected["valid"] or inspected["hash"] != digest or digest != report["fixture_hash"]:
+            inspected = self.report_inspect(run_id, path)
+            if inspected["valid"] or inspected["hash"] != digest or digest != sha(target["fixture"]):
                 raise GuestError("The validated input evidence does not match the owned invalid fixture.")
-            (self.root / "heartbeat" / "input-held").touch()
-            if report["path"].exists() and not report["isolated"].exists():
-                report["path"].replace(report["isolated"])
-            if report["path"].exists() or sha(report["isolated"].read_bytes()) != digest:
+            target["held"].touch()
+            if target["path"].exists() and not target["isolated"].exists():
+                target["path"].replace(target["isolated"])
+            if target["path"].exists() or sha(target["isolated"].read_bytes()) != digest:
                 raise GuestError("The invalid report could not be isolated.")
-        return {"path": REPORT_PATH, "hash": digest, "quarantined": True}
+        return {"path": path, "hash": digest, "quarantined": True}
+
+    def reset_report_publisher(self, target):
+        if target["producer"] == "source":
+            self.publish(target["backup"])
+        else:
+            (self.root / "intake-fixture.json").unlink(missing_ok=True)
 
     def report_recover(self, run_id):
         report = self.current_report(run_id)
-        expected = sha(report["backup"])
-        if not report["isolated"].exists() or sha(report["isolated"].read_bytes()) != report["fixture_hash"]:
+        targets = report["targets"]
+        if not targets and not report["outage"]:
+            raise GuestError("No report recovery is required.")
+        expected = sha(report["source_backup"])
+        if any(not item["isolated"].exists() or sha(item["isolated"].read_bytes()) != sha(item["fixture"])
+               for item in targets.values()):
             raise GuestError("Quarantine the invalid input before restoring the report.")
         if "before" not in report:
             with source_lock(self.root):
-                if report["path"].exists():
+                if any(item["path"].exists() and sha(item["path"].read_bytes()) != sha(item["backup"])
+                       for item in targets.values()):
                     raise GuestError("A newer input arrived. Review it before restoring the report.")
-                self.publish(report["backup"])
+                if report["outage"]:
+                    self.publish(report["source_backup"])
+                for item in targets.values():
+                    self.reset_report_publisher(item)
+                    replace(item["path"], item["backup"])
                 report["before"] = {job["name"]: job["runs"] for job in self.jobs()}
-                replace(report["path"], report["backup"])
-                (self.root / "heartbeat" / "input-held").unlink(missing_ok=True)
-        elif sha(report["path"].read_bytes()) != expected:
-            raise GuestError("The active report changed after recovery was applied.")
+                for item in targets.values():
+                    item["held"].unlink(missing_ok=True)
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline:
             jobs = self.jobs()
             outputs = [job for job in jobs if job["name"] in REPORT_OUTPUTS]
             if all(job["output_state"] == "healthy" and job["source_hash"] == expected
                    and job["runs"] >= report["before"][job["name"]] + 2 for job in outputs):
-                if sha(report["path"].read_bytes()) != expected:
-                    raise GuestError("The recovered input changed during verification.")
+                hashes = {path: sha(item["path"].read_bytes()) for path, item in targets.items()}
+                if hashes != {path: sha(item["backup"]) for path, item in targets.items()}:
+                    raise GuestError("The recovered inputs changed during verification.")
                 healthy = [j for j in jobs if j["status"] == "running" and j["output_state"] == "healthy"]
                 if len(healthy) == len(JOBS) and all(sha((self.root / j["path"][1:]).read_bytes()) == j["hash"]
                                                      for j in healthy):
                     search = json.loads(next(j["content"] for j in outputs if j["name"] == "Search Service"))
                     if search["source_hash"] != expected or search["matches"] < 1:
                         raise GuestError("The search result does not contain a match from the recovered report.")
-                    return {"path": REPORT_PATH, "hash": expected, "restored_outputs": [j["name"] for j in outputs],
+                    return {"hashes": hashes, "hash": expected, "service_restored": report["outage"],
+                            "restored_outputs": [j["name"] for j in outputs],
                             "healthy_jobs": len(healthy), "fresh_cycles": 2,
                             "search_query": search["query"], "search_matches": search["matches"],
                             "outputs": [{key: j[key] for key in ("name", "path", "hash", "content", "runs")}
                                         for j in healthy]}
             time.sleep(0.12)
-        raise GuestError("The clean input is installed. Wait for two new output cycles and verify again.")
+        restored = "The report endpoint was restored." if report["outage"] else "The clean inputs are installed."
+        raise GuestError(f"{restored} Wait for two new output cycles and verify again.")
 
     def report_finish(self, run_id):
         report = self.current_report(run_id)
         with source_lock(self.root):
-            if "before" not in report:
-                self.publish(report["backup"])
-            if report["path"].exists() and sha(report["path"].read_bytes()) == report["fixture_hash"]:
-                report["path"].replace(report["isolated"])
-            if not report["path"].exists():
-                replace(report["path"], report["backup"])
-            (self.root / "heartbeat" / "input-held").unlink(missing_ok=True)
+            if report["outage"] and "before" not in report:
+                self.publish(report["source_backup"])
+            for item in report["targets"].values():
+                if "before" not in report:
+                    self.reset_report_publisher(item)
+                if item["path"].exists() and sha(item["path"].read_bytes()) == sha(item["fixture"]):
+                    item["path"].replace(item["isolated"])
+                if not item["path"].exists():
+                    replace(item["path"], item["backup"])
+                item["held"].unlink(missing_ok=True)
         self.report_case = None
         return {}
 
@@ -550,7 +627,7 @@ def serve(wiremock_jar=None):
             return
         operations = {name: getattr(guest, name) for name in (
             "health", "start", "status", "pause", "quarantine", "recover", "finish",
-            "report_start", "report_inspect", "report_quarantine", "report_recover", "report_finish",
+            "report_start", "report_inspect", "report_probe", "report_quarantine", "report_recover", "report_finish",
         )}
         try:
             print(json.dumps({"ok": True, **guest.health()}), flush=True)

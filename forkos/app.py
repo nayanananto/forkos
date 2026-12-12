@@ -28,6 +28,7 @@ class Settings:
     wsl_distro: str | None = None
     guest_local: bool = False
     wiremock_jar: Path | None = None
+    incident_log_dir: Path | None = None
 
 
 class RunRequest(BaseModel):
@@ -44,7 +45,7 @@ class ApplyRequest(BaseModel):
 
 class InjectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["changes", "missing", "unattributed", "report_missing_field", "report_wrong_type", "report_stale"]
+    kind: Literal["changes", "missing", "unattributed", "report_missing_field", "report_wrong_type", "report_stale", "report_blind"]
     target: Literal["docs", "projects", "mixed"] = "mixed"
     intensity: int = Field(default=6, ge=3, le=12, strict=True)
     mode: Literal["live", "demo"]
@@ -65,7 +66,7 @@ def create_app(settings):
     @asynccontextmanager
     async def lifespan(app):
         async with MCPConnection.open(settings.db.resolve(), settings.wsl_distro, settings.guest_local,
-                                      settings.wiremock_jar) as connection:
+                                      settings.wiremock_jar, settings.incident_log_dir) as connection:
             app.state.connection = connection
             app.state.tasks = set()
             app.state.start_lock = asyncio.Lock()
@@ -126,6 +127,7 @@ def create_app(settings):
             task = asyncio.create_task(investigate(
                 app.state.connection, view["id"], mode, settings.api_key, settings.model,
                 settings.scripted_delay, streaming, view["control"].get("kind") == "file_input",
+                blind="blind" in view,
             ))
             app.state.tasks.add(task)
             task.add_done_callback(app.state.tasks.discard)

@@ -42,6 +42,7 @@ def main():
     parser = argparse.ArgumentParser(description="Run ForkOS on loopback.")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--db", type=Path, default=PROJECT / ".forkos" / "sessions.sqlite3")
+    parser.add_argument("--incident-log-dir", type=Path, help="Save finished incident reports in this folder.")
     parser.add_argument("--env-file", type=Path)
     parser.add_argument("--model", default=os.getenv("FORKOS_MODEL", "gpt-5.4-mini"))
     parser.add_argument("--scripted-only", action="store_true")
@@ -57,7 +58,7 @@ def main():
         parser.error("The supplied env file has no OPENAI_API_KEY entry.")
     app = create_app(Settings(db=options.db, api_key=key, model=options.model,
                               wsl_distro=options.wsl_distro, guest_local=options.guest_local,
-                              wiremock_jar=options.wiremock_jar))
+                              wiremock_jar=options.wiremock_jar, incident_log_dir=options.incident_log_dir))
     config = uvicorn.Config(app, host="127.0.0.1", port=options.port, access_log=False)
     asyncio.run(uvicorn.Server(config).serve())
 

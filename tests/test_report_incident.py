@@ -8,7 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from forkos.app import Settings, create_app
-from forkos.guest_worker import GOOD_REPORT, JOBS, REPORT_FIXTURES, REPORT_OUTPUTS, SEARCH_QUERY, GuestError, report_fixture, validate_report
+from forkos.guest_worker import (
+    GOOD_REPORT, INTAKE_PATH, JOBS, REPORT_FIXTURES, REPORT_INPUTS, REPORT_OUTPUTS, REPORT_PATH, SEARCH_QUERY, GuestError,
+    report_fixture, validate_report,
+)
+from forkos.live import BLIND_DECK
 
 
 @pytest.fixture(scope="module")
@@ -75,6 +79,66 @@ def test_monitor_wakes_agent_and_file_recovery_restores_pipeline(linux_console, 
     assert verified["control"]["healthy_jobs"] == len(JOBS)
     assert {j["name"]: j["pid"] for j in verified["processes"]} == original_pids
     assert any(item["path"] == "/notes/live-draft.md" for item in verified["recovery"]["preserved"])
+
+
+def test_blind_deck_checks_both_inputs_and_scores_every_card(linux_console):
+    revealed = set()
+    for _ in BLIND_DECK:
+        live = until(lambda: linux_console.get("/api/live").json(),
+                     lambda data: data["guest"]["online"] and not data["active_run_id"]
+                     and all(job["output_state"] == "healthy" for job in data["jobs"]))
+        notes_before = next(job["runs"] for job in live["jobs"] if job["name"] == "Notes Editor")
+        request = linux_console.post("/api/live/inject", json={"kind": "report_blind", "mode": "demo"})
+        assert request.status_code == 201, request.text
+        opened = request.json()
+        assert opened["case"] == "live_report_blind"
+        assert "resolved_case" not in opened and opened["blind"] == {"ready": False}
+        assert opened["control"]["input_path"] is None
+        assert all(item["status"] == "baseline" for item in opened["files"] if item["path"] in REPORT_INPUTS)
+
+        endpoint = f"/api/runs/{opened['id']}"
+        staged = until(lambda: linux_console.get(endpoint).json(),
+                       lambda data: data["status"] not in {"queued", "investigating"})
+        assert staged["status"] in {"completed", "waiting_approval"}, staged["summary"]
+        tools = [entry for entry in staged["timeline"] if entry["kind"] == "tool"]
+        assert not any(entry["tool"] == "inspect_report" for entry in tools)
+        assert {entry["data"]["arguments"]["path"] for entry in tools if entry["tool"] == "inspect_input"} == REPORT_INPUTS.keys()
+        first_observation = next(entry["data"]["result"] for entry in tools if entry["tool"] == "observe_events")
+        assert not {"case", "resolved_case", "expected_path", "seed"}.intersection(first_observation)
+        if staged["status"] == "waiting_approval":
+            assert "resolved_case" not in staged and staged["blind"] == {"ready": True}
+            recovery = linux_console.post(f"{endpoint}/apply", json={"recovery_id": staged["recovery"]["id"]})
+            assert recovery.status_code == 200, recovery.text
+            final = recovery.json()
+            expected = set(final["blind"]["expected_paths"])
+            assert {entry["path"] for entry in final["quarantine"]} == expected
+            assert {entry["path"] for entry in final["recovery"]["changes"]} == expected
+            assert final["control"]["search_matches"] == 1
+            assert final["control"]["fresh_cycles"] == 2
+            assert any(item["path"] == "/notes/live-draft.md" for item in final["recovery"]["preserved"])
+            if final["resolved_case"] == "live_report_outage":
+                probe = next(entry["data"]["result"] for entry in tools if entry["tool"] == "probe_report_service")
+                assert not probe["available"]
+                if os.getenv("FORKOS_TEST_WIREMOCK"):
+                    assert "HTTP 503" in probe["reason"]
+                assert not any(entry["tool"] == "quarantine_report" for entry in tools)
+                assert final["control"]["service_restored"] and final["recovery"]["service"] == "/report"
+                assert expected == set()
+            if final["resolved_case"] == "live_report_integrity":
+                assert len({entry["sha256"] for entry in final["quarantine"]}) == 2
+        else:
+            final, expected = staged, set()
+            assert final["outcome"] == "normal" and not final["quarantine"] and final["recovery"] is None
+            assert not any(entry["tool"] == "quarantine_report" for entry in tools)
+        assert final["blind"]["passed"] is True
+        assert next(job["runs"] for job in final["processes"] if job["name"] == "Notes Editor") > notes_before
+        revealed.add((final["resolved_case"].removeprefix("live_"), frozenset(expected)))
+
+    assert revealed == {
+        ("report_normal", frozenset()), ("report_outage", frozenset()),
+        ("report_missing_field", frozenset({REPORT_PATH})), ("report_stale", frozenset({REPORT_PATH})),
+        ("report_wrong_type", frozenset({INTAKE_PATH})), ("report_integrity", frozenset({REPORT_PATH, INTAKE_PATH})),
+    }
 
 
 @pytest.mark.parametrize("kind", sorted(REPORT_FIXTURES))

@@ -8,11 +8,20 @@ from contextlib import closing
 
 from . import replay
 from .guest_bridge import GuestBridgeError
-from .guest_worker import JOBS as GUEST_JOBS, REPORT_FIXTURES
+from .guest_worker import INTAKE_PATH, JOBS as GUEST_JOBS, REPORT_FIXTURES, REPORT_PATH
 from .runtime import ACTIVE, ActionError, evidence, mark
 
 
 LIVE_CASES = {"changes", "missing", "unattributed"}
+BLIND_REPORT = "report_blind"
+BLIND_DECK = (
+    ("report_normal", REPORT_PATH),
+    ("report_missing_field", REPORT_PATH),
+    ("report_stale", REPORT_PATH),
+    ("report_wrong_type", INTAKE_PATH),
+    ("report_integrity", REPORT_PATH),
+    ("report_outage", REPORT_PATH),
+)
 ACTIVE_CASES = ACTIVE | {"waiting_approval"}
 JOB_FILES = {
     "Snapshot Sync": ("/exports/live-report.txt", "Synced the latest report"),
@@ -116,7 +125,8 @@ class LiveWorkspace:
         return state
 
     def inject(self, kind, target, intensity, mode, model):
-        if kind not in LIVE_CASES | REPORT_FIXTURES or target not in {"docs", "projects", "mixed"} or not 3 <= intensity <= 12:
+        if (kind not in LIVE_CASES | REPORT_FIXTURES | {BLIND_REPORT}
+                or target not in {"docs", "projects", "mixed"} or not 3 <= intensity <= 12):
             raise ActionError("Choose a supported incident profile.")
         with closing(self.runtime.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -125,7 +135,7 @@ class LiveWorkspace:
             if self.retire(live, previous):
                 raise ActionError("Finish the active investigation or apply its recovery before injecting another case.")
             seed = secrets.randbelow(2**32)
-            if kind in REPORT_FIXTURES:
+            if kind in REPORT_FIXTURES or kind == BLIND_REPORT:
                 return self.inject_report(db, live, kind, seed, mode, model)
             prefixes = ("/docs/", "/projects/") if target == "mixed" else (f"/{target}/",)
             paths = [path for path in live["snapshot"] if path.startswith(prefixes)]
@@ -169,46 +179,78 @@ class LiveWorkspace:
         if not all(job.get("output_state") == "healthy" for job in live["jobs"].values()):
             raise ActionError("Wait for all six Linux jobs to produce their first healthy output.")
         processes = {pid: dict(job) for pid, job in live["jobs"].items()}
-        case = f"live_{kind}"
-        state = self.runtime.session(case, case, seed, mode, model, dict(live["snapshot"]), processes, {})
-        receipt = self.runtime.guest_call(state, "report_start", kind=kind)
+        blind = kind == BLIND_REPORT
+        input_path = REPORT_PATH
+        fixture = kind
+        if blind:
+            saved = live.get("blind_remaining", [])
+            remaining = saved + list(range(live.get("blind_deck_size", 4), len(BLIND_DECK))) if saved else list(range(len(BLIND_DECK)))
+            card = secrets.choice(remaining)
+            fixture, input_path = BLIND_DECK[card]
+            live["blind_remaining"] = [number for number in remaining if number != card]
+            live["blind_deck_size"] = len(BLIND_DECK)
+        state = self.runtime.session(f"live_{kind}", f"live_{fixture}", seed, mode, model,
+                                     dict(live["snapshot"]), processes, {})
+        receipt = self.runtime.guest_call(state, "report_start", kind=fixture, input_path=input_path)
         self.guest_incident = state["id"]
-        path = receipt["path"]
-        state["baseline"][path] = receipt["backup_content"]
-        state["files"][path] = {"content": receipt["fixture_content"], "actor": None, "status": "updated"}
+        targets = receipt["targets"]
+        for path, item in targets.items():
+            state["baseline"][path] = item["backup_content"]
+            state["files"][path] = {"content": item["backup_content"] if blind else item["fixture_content"],
+                                    "actor": None, "status": "baseline" if blind else "updated"}
         state["stream"] = {"kind": kind}
         state["file_incident"] = {
-            "path": path, "backup_hash": receipt["backup_hash"], "fixture_hash": receipt["fixture_hash"],
+            "path": input_path, "targets": {path: {"backup_hash": item["backup_hash"], "fixture_hash": item["fixture_hash"]}
+                                            for path, item in targets.items()},
             "misses": 0, "last_poll": -1, "alerted": False, "restored_outputs": [],
             "monitor_job": "Validator", "simulator": receipt["simulator"],
             "simulator_version": receipt["simulator_version"],
         }
-        state["summary"] = "Report fixture loaded. Waiting for the worker monitor to detect missed output."
-        mark(state, "system", "Report fixture loaded",
-             f"{receipt['simulator']} will supply the demo input. Monitoring two missed Validator cycles.",
-             data={"simulator": receipt["simulator"], "version": receipt["simulator_version"]})
+        if blind:
+            search = next(job for job in processes.values() if job["name"] == "Search Service")
+            state["blind"] = {"search_start": search["runs"], "ready": False,
+                              "expected_paths": list(targets), "service_outage": fixture == "report_outage"}
+            state["summary"] = "Blind observation started. Waiting for fresh worker evidence."
+            mark(state, "system", "Blind observation started", state["summary"])
+            self.event(live, "Blind observation started", state["summary"], "action")
+        else:
+            state["summary"] = "Report fixture loaded. Waiting for the worker monitor to detect missed output."
+            mark(state, "system", "Report fixture loaded",
+                 f"{receipt['simulator']} will supply the demo input. Monitoring two missed Validator cycles.",
+                 data={"simulator": receipt["simulator"], "version": receipt["simulator_version"]})
+            self.event(live, "Report fixture injected", f"{receipt['simulator']} supplied the named report fixture.", "action")
         self.runtime.insert(db, state)
         live["active"] = live["last"] = state["id"]
         live["last_status"] = state["status"]
-        self.event(live, "Report fixture injected", f"{receipt['simulator']} supplied the named report fixture.", "action")
         self.save(db, live)
         return self.runtime.public(state)
 
     def monitor_report(self, live, state):
         incident = state["file_incident"]
+        blind = state.get("blind")
         worker = next(job for job in live["jobs"].values() if job["name"] == incident["monitor_job"])
-        if incident["alerted"] or worker.get("polls", 0) == incident["last_poll"]:
+        if incident["alerted"] or (blind and blind["ready"]) or worker.get("polls", 0) == incident["last_poll"]:
             return
         incident["last_poll"] = worker.get("polls", 0)
         if worker.get("output_state") != "blocked" or worker["status"] != "running":
             incident["misses"] = 0
+            if blind and all(job["status"] == "running" and job.get("output_state") == "healthy"
+                             for job in live["jobs"].values()):
+                search = next(job for job in live["jobs"].values() if job["name"] == "Search Service")
+                if search["runs"] >= blind["search_start"] + 3:
+                    blind["ready"] = True
+                    detail = "All six workers are producing healthy output. Search advanced three cycles."
+                    evidence(state, "pipeline_progress", detail, process_id=search["id"], paths=[f"/{GUEST_JOBS['search'][1]}"])
+                    mark(state, "evidence", "Pipeline advanced", detail)
             return
         incident["misses"] += 1
         if incident["misses"] >= 2:
             incident["alerted"] = True
+            if blind:
+                blind["ready"] = True
             detail = "Validator is running but missed two output cycles. Trace the report from its source through search."
             state["summary"] = detail
-            evidence(state, "output_stalled", detail, process_id=worker["id"], paths=[incident["path"]])
+            evidence(state, "output_stalled", detail, process_id=worker["id"], paths=[INTAKE_PATH if blind else incident["path"]])
             mark(state, "alert", "Worker output stalled", detail)
             self.event(live, "Worker output stalled", detail, "alert")
 
@@ -260,7 +302,9 @@ class LiveWorkspace:
             if state:
                 state["tick"] += 1
                 for job, path, text in background:
-                    if path == state.get("file_incident", {}).get("path"):
+                    incident = state.get("file_incident", {})
+                    if ((not state.get("blind") and path == incident.get("path"))
+                            or any(item["path"] == path for item in state["quarantine"])):
                         continue
                     self.runtime.write(state, job["id"], [path], contents=text)
                 if state.get("guest") or state.get("file_incident"):

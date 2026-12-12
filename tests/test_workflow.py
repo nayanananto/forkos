@@ -84,6 +84,39 @@ def test_incomplete_attribution_goes_to_review(console):
     assert console.post("/api/runs", json={"case": "sync", "mode": "live"}).status_code == 409
 
 
+def test_finished_incidents_save_one_text_report(tmp_path):
+    logs = tmp_path / "reports"
+    settings = Settings(db=tmp_path / "sessions.sqlite3", scripted_delay=0, incident_log_dir=logs)
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
+        case = run(client, "incident")
+        report = logs / f"forkos-{case['id']}.txt"
+        assert case["status"] == "waiting_approval"
+        assert not report.exists()
+        url = f"/api/runs/{case['id']}/apply"
+        approval = {"recovery_id": case["recovery"]["id"]}
+        response = client.post(url, json=approval)
+        assert response.status_code == 200, response.text
+        text = report.read_text(encoding="utf-8")
+        steps = [
+            "Alert — 20 files changed", "Tool result — search runbook", "Agent's reason:",
+            "Operator approved recovery", "Recovery applied and verified", "Verified recovery",
+        ]
+        positions = [text.index(step) for step in steps]
+        assert positions == sorted(positions)
+        assert "Outcome: Recovered" in text
+        assert f"Preserved edit: {NOTES_PATH}" in text
+        assert "Restored file:" in text
+        assert client.post(url, json=approval).status_code == 200
+        assert report.read_text(encoding="utf-8") == text
+
+        for scenario, expected in (("sync", "Normal"), ("ambiguous", "Review")):
+            finished = run(client, scenario)
+            other = (logs / f"forkos-{finished['id']}.txt").read_text(encoding="utf-8")
+            assert f"Outcome: {expected}" in other
+            assert "Operator approved recovery" not in other
+        assert len(list(logs.iterdir())) == 3
+
+
 def test_mcp_tools_enforce_scope_and_hide_host_controls(tmp_path):
     async def check():
         async with MCPConnection.open(tmp_path / "scope.sqlite3") as mcp:

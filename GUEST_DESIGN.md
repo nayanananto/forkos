@@ -14,7 +14,7 @@ ForkOS runs the dashboard, LLM tool loop, RAG and audit log on the host. A Linux
 - Report Source retrieves the demo payload, Snapshot Sync copies it to intake, Validator publishes approved report content, Index Worker builds an index from that report and the seeded project filenames, and Search Service queries the index. Notes Editor saves drafts independently. Each worker writes only its own output in the guest workspace.
 - A JSON profile describes simulated file changes or missing files. The fixture worker is a benign heartbeat process. The file monitor represents incident impact as records in the ForkOS workspace model.
 - The supervisor accepts fixed operations for its own children. Incident data identifies a registered exercise, and the controller validates the evidence before acting. Linux applies the process pause and removal to that exercise.
-- Approval restores the affected demo paths in Linux from known-good content, verifies each digest, then ends the stopped fixture and removes its own quarantined sample. Recent approved job updates are preserved in the incident view. The response panel shows the receipts that were actually collected.
+- Approval restores the affected demo paths in Linux from known-good content, verifies each digest, then ends the stopped fixture and removes its own quarantined sample. Recent approved job updates are preserved in the incident view. **Activity timeline** and **Recovery plan** show the collected receipts.
 
 ## Run the guest demo
 
@@ -33,14 +33,20 @@ If the guest restarts during an unfinished exercise, ForkOS keeps its audit log 
 
 ## File-first report exercise
 
-Choose **Missing report field**, **Wrong field type**, or **Stale report version** in **Live workspace**. When WireMock is configured, the button changes the mock `GET /report` response for this workspace only. Report Source fetches it just as it fetches a healthy report. The experiment only supplies toy JSON data to the worker-owned report input.
+Expand **Named report tests** in **Live workspace**, then choose **Missing report field**, **Wrong field type**, or **Stale report version**. When WireMock is configured, the button changes the mock `GET /report` response for this workspace only. Report Source fetches it just as it fetches a healthy report. The experiment only supplies toy JSON data to the worker-owned report input.
 
 1. **Snapshot Sync** copies the report into intake. **Validator** detects the invalid report and stops publishing approved report output. Index Worker and Search Service wait for that output. Notes Editor continues writing drafts.
 2. The monitor records two failed output cycles. That evidence wakes the selected agent. It can inspect the report validation failure, consult the recovery runbook, isolate the exact invalid version, and stage a known-good copy using MCP.
 3. Click **Restore input and verify**. The guest resets the source to its good response and checks actual output files. Sync, Validator, Index and Search must each produce two fresh cycles. Search must match the expected report from the recovered input. The invalid report stays in quarantine and the newest draft is preserved.
 4. Open **Activity timeline** and select **Inspect data** on the monitor alert and tool calls to review the recorded evidence. Use **Export log** to save the audit log.
 
-Use the three built-in cases for the live demo. The Linux guest integration tests exercise all three, and the optional Hypothesis test generates valid and invalid report variants:
+## Blind test
+
+In **Live workspace**, choose **Live LLM** and click **Run blind test**. Six successive runs draw a valid update, a missing field, a stale version, a wrong field type, a two-file integrity incident, and a service outage in random order. WireMock supplies the source updates and the outage returns HTTP 503 from the owned report endpoint. The integrity incident puts different invalid records in the source and intake. Notes Editor continues saving in every case.
+
+The planner receives worker evidence and selects the two file paths to inspect. The valid update passes when the agent closes it as normal without quarantine. File incidents require isolation of the exact bad inputs and verified Search output after approval. The service outage requires both input files to pass validation and a failed endpoint probe. Approve **Restore service and verify** to check fresh Search output without quarantine. The expected scenario and action appear after the test ends.
+
+The Linux guest integration tests exercise all three named cases and the full blind deck. The optional Hypothesis test generates valid and invalid report variants:
 
 ```powershell
 python -m pip install -r requirements-dev.txt

@@ -28,6 +28,7 @@ def make_server(runtime):
     def tick_live() -> dict:
         """Host control. Dispatch one independent virtual scheduler cycle."""
         live.tick()
+        runtime.flush_incident_logs()
         return {"ok": True}
 
     @server.tool()
@@ -110,6 +111,21 @@ def make_server(runtime):
         return runtime.invoke(run_id, "inspect_report", {})
 
     @server.tool()
+    def inspect_input(run_id: str, path: str) -> dict:
+        """Read validation, the digest and evidence ID for a specific observed pipeline input."""
+        return runtime.invoke(run_id, "inspect_input", {"path": path})
+
+    @server.tool()
+    def probe_report_service(run_id: str) -> dict:
+        """Check availability of the owned report endpoint and record the result as evidence."""
+        return runtime.invoke(run_id, "probe_report_service", {})
+
+    @server.tool()
+    def stage_service_recovery(run_id: str, evidence_id: str, rationale: str) -> dict:
+        """Stage approved recovery of the managed report endpoint using availability evidence."""
+        return runtime.invoke(run_id, "stage_service_recovery", {"evidence_id": evidence_id, "rationale": rationale})
+
+    @server.tool()
     def quarantine_report(run_id: str, evidence_id: str, rationale: str) -> dict:
         """Isolate the managed bad report using the evidence ID from the latest failed validation."""
         return runtime.invoke(run_id, "quarantine_report", {"evidence_id": evidence_id, "rationale": rationale})
@@ -132,6 +148,7 @@ def make_server(runtime):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", required=True)
+    parser.add_argument("--incident-log-dir")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--wsl-distro")
     target.add_argument("--guest-local", action="store_true")
@@ -142,7 +159,7 @@ def main():
     guest = (GuestBridge(options.wsl_distro, options.guest_local, options.wiremock_jar)
              if options.wsl_distro or options.guest_local else None)
     try:
-        make_server(Runtime(options.db, guest)).run(transport="stdio")
+        make_server(Runtime(options.db, guest, options.incident_log_dir)).run(transport="stdio")
     finally:
         if guest:
             guest.close()
