@@ -20,6 +20,17 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+if __package__:
+    from .encode_worker import EncodingLab
+    from .linux_game import LinuxGame
+    from .linux_lab import LinuxLab, LinuxError
+    from .search_lab import SearchLab
+else:
+    from encode_worker import EncodingLab
+    from linux_game import LinuxGame
+    from linux_lab import LinuxLab, LinuxError
+    from search_lab import SearchLab
+
 
 JOBS = {
     "source": ("Report Source", "reports/latest.json", "Published a report from the mock source"),
@@ -274,6 +285,9 @@ def worker(root, role):
 class Guest:
     def __init__(self, root, wiremock_jar=None):
         self.root = root
+        self.search_lab = SearchLab()
+        self.resources = LinuxLab()
+        self.game = LinuxGame()
         self.children = {}
         self.incident = None
         self.report_case = None
@@ -305,6 +319,10 @@ class Guest:
             [sys.executable, "-B", __file__, "worker", role, str(self.root)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
+
+    def search_start(self, run_id, workers, batch, rate):
+        index, _ = upstream_file(self.root, "index")
+        return self.search_lab.start(run_id, index, workers, batch, rate)
 
     def proc_state(self, process):
         if process.poll() is not None:
@@ -607,6 +625,13 @@ class Guest:
 
     def close(self):
         try:
+            try:
+                if self.game.owner:
+                    self.game.stop(self.game.owner)
+                self.resources.close()
+            except (OSError, LinuxError):
+                pass
+            self.search_lab.close()
             if self.incident:
                 self.stop(self.incident["worker"])
             for child in self.children.values():
@@ -629,6 +654,19 @@ def serve(wiremock_jar=None):
             "health", "start", "status", "pause", "quarantine", "recover", "finish",
             "report_start", "report_inspect", "report_probe", "report_quarantine", "report_recover", "report_finish",
         )}
+        operations.update(search_start=guest.search_start, search_configure=guest.search_lab.configure,
+                          search_observe=guest.search_lab.observe, search_stop=guest.search_lab.stop)
+        encoder = EncodingLab()
+        operations.update(linux_encode_start=encoder.start, linux_encode_configure=encoder.configure,
+                          linux_encode_observe=encoder.observe, linux_encode_stop=encoder.stop)
+        lab = guest.resources
+        operations.update(linux_game_status=guest.game.readiness,
+                          linux_game_start=guest.game.start, linux_game_observe=guest.game.observe,
+                          linux_game_configure=guest.game.configure, linux_game_stop=guest.game.stop)
+        operations.update(linux_discover=lambda: lab.discover({
+            child.pid: JOBS[role][0] for role, child in guest.children.items() if child.poll() is None
+        }), linux_inspect=lab.inspect, linux_start=lab.start, linux_observe=lab.observe,
+            linux_configure=lab.configure, linux_stop=lab.stop)
         try:
             print(json.dumps({"ok": True, **guest.health()}), flush=True)
             for line in sys.stdin:
@@ -637,10 +675,14 @@ def serve(wiremock_jar=None):
                     operation = operations[message.pop("operation")]
                     print(json.dumps({"ok": True, **operation(**message)}), flush=True)
                 except (GuestError, OSError, ValueError, TypeError, KeyError) as error:
-                    detail = str(error) if isinstance(error, GuestError) else "The Linux guest refused the requested operation."
+                    detail = str(error) if isinstance(error, (GuestError, LinuxError)) else "The Linux guest refused the requested operation."
                     print(json.dumps({"ok": False, "error": detail}), flush=True)
         finally:
-            guest.close()
+            try:
+                if encoder.owner:
+                    encoder.stop(encoder.owner)
+            finally:
+                guest.close()
 
 
 if __name__ == "__main__":

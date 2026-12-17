@@ -13,7 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .agent import MCPConnection, PROJECT, investigate
+from .harness import EncodingRequest, GameRequest, Harness, LinuxRequest, LoadRequest, TaskRequest, ToolError
 from .replay import CASES
+from .task_log import TaskLog
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +72,9 @@ def create_app(settings):
             app.state.connection = connection
             app.state.tasks = set()
             app.state.start_lock = asyncio.Lock()
+            app.state.performance = None
+            app.state.journal = TaskLog(settings.db.resolve())
+            app.state.performance_lock = asyncio.Lock()
             previous = (await connection.call("get_live")).get("view", {})
             if previous.get("active_status") in {"queued", "investigating"}:
                 await connection.call("set_run_status", run_id=previous["active_run_id"], status="needs_review",
@@ -78,6 +83,8 @@ def create_app(settings):
             try:
                 yield
             finally:
+                if app.state.performance:
+                    await app.state.performance.stop()
                 tasks = (*app.state.tasks, clock)
                 for task in tasks:
                     task.cancel()
@@ -105,6 +112,85 @@ def create_app(settings):
     @app.get("/app.js")
     async def javascript():
         return FileResponse(web / "app.js", media_type="text/javascript")
+
+    @app.get("/performance")
+    async def performance():
+        return FileResponse(web / "performance.html")
+
+    @app.get("/performance.js")
+    async def performance_js():
+        return FileResponse(web / "performance.js", media_type="text/javascript")
+
+    @app.get("/performance.css")
+    async def performance_css():
+        return FileResponse(web / "performance.css", media_type="text/css")
+
+    @app.get("/api/linux/game")
+    async def linux_game_status():
+        return await host("linux_game_status")
+
+    @app.get("/api/linux/apps")
+    async def linux_apps():
+        return await host("discover_linux_apps")
+
+    @app.get("/api/linux/apps/{key}")
+    async def linux_app(key: str):
+        return await host("diagnose_linux_app", key=key)
+
+    @app.get("/api/performance")
+    async def performance_status():
+        current = app.state.performance
+        return {"task": current.state if current else app.state.journal.get(),
+                "history": app.state.journal.recent(),
+                "source": settings.wsl_distro or ("Native Linux" if settings.guest_local else "Local sample")}
+
+    @app.get("/api/performance/{task_id}")
+    async def performance_record(task_id: str):
+        current = app.state.performance
+        if current and current.state["id"] == task_id:
+            return current.state
+        result = app.state.journal.get(task_id)
+        if not result:
+            raise HTTPException(404, "Performance task not found.")
+        return result
+
+    @app.post("/api/performance", status_code=201)
+    async def performance_start(request: TaskRequest | GameRequest | LinuxRequest | EncodingRequest):
+        if request.mode == "live" and not settings.api_key:
+            raise HTTPException(409, "Set OPENAI_API_KEY locally to use the live planner.")
+        async with app.state.performance_lock:
+            if app.state.performance and app.state.performance.state["active"]:
+                raise HTTPException(409, "A performance task is already running.")
+            controller = Harness(app.state.connection, app.state.journal, settings, request)
+            try:
+                await controller.start()
+            except ToolError as error:
+                raise HTTPException(409, str(error)) from error
+            app.state.performance = controller
+            return controller.state
+
+    def active_task(task_id):
+        controller = app.state.performance
+        if not controller or controller.state["id"] != task_id or not controller.state["active"]:
+            raise HTTPException(409, "The selected performance task is no longer running.")
+        return controller
+
+    @app.post("/api/performance/{task_id}/load")
+    async def performance_load(task_id: str, request: LoadRequest):
+        async with app.state.performance_lock:
+            controller = active_task(task_id)
+            try:
+                controller.change_load(request.rate)
+            except ToolError as error:
+                raise HTTPException(409, str(error)) from error
+            return controller.state
+
+    @app.post("/api/performance/{task_id}/stop")
+    async def performance_stop(task_id: str, request: dict):
+        async with app.state.performance_lock:
+            controller = active_task(task_id)
+            await controller.stop()
+            return controller.state
 
     @app.get("/api/config")
     async def config():

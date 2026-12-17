@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#211e1a">
+  <title>ForkOS · Performance lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/performance.css">
+  <script src="/performance.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to performance lab</a>
+  <header class="topbar">
+    <div class="page-width topbar-content">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        ForkOS <span class="brand-context">Performance lab</span>
+      </div>
+      <a class="console-link" href="/">← Incident console</a>
+    </div>
+  </header>
+  <main id="main" class="page-width">
+    <header class="intro">
+      <div>
+        <h1 id="lab-title">Performance lab</h1>
+        <p id="environment">Checking the search replica…</p>
+      </div>
+      <label class="field">Task history
+        <select id="history"><option value="">Latest task</option></select>
+      </label>
+    </header>
+
+    <section class="panel linux-discovery" id="discovery" hidden>
+      <header class="panel-heading">
+        <div><h2>Linux applications</h2><p id="capacity" class="panel-meta">Discovering applications…</p></div>
+        <button class="button button-secondary" id="rescan" type="button">Refresh list</button>
+      </header>
+      <div class="inspector">
+        <div>
+          <label class="field">Inspect a running process
+            <select id="apps" aria-describedby="inspect-note"></select>
+          </label>
+          <p class="panel-meta" id="inspect-note">Read only. This selection does not change the tuning target.</p>
+        </div>
+        <div><div id="app-metrics" class="linux-values"></div>
+          <p id="app-diagnosis" class="panel-meta"></p>
+          <details><summary>Core load and pressure</summary><p id="app-detail"></p></details>
+        </div>
+      </div>
+    </section>
+    <div class="lab-grid">
+      <div class="settings-column">
+        <form id="settings" class="panel">
+          <header class="panel-heading"><h2 id="form-title">Task settings</h2></header>
+          <fieldset id="fields" disabled>
+            <label class="field">Workload
+              <select id="workload"><option value="search">Report search</option><option value="encoding">FFmpeg · Linux video</option><option value="game-linux">Godot TPS · Linux</option><option value="game">Godot TPS · Windows</option><option value="linux">Linux resources</option></select>
+            </label>
+            <label class="field">Planner
+              <select id="mode"><option value="live">Live LLM</option><option value="demo">Scripted reference</option></select>
+            </label>
+            <label class="field">Run until
+              <select id="duration"><option value="once">Targets are met</option><option value="monitor">I stop monitoring</option></select>
+            </label>
+            <div id="encoding-settings" hidden>
+              <label class="field">Encoding test
+                <select id="encoding-profile">
+                  <option value="quiet">10 s · Quiet</option>
+                  <option value="busy">10 s · Two CPU jobs</option>
+                  <option value="benchmark">Full benchmark · 10 × 60 s</option>
+                </select>
+              </label>
+              <div class="two-fields">
+                <label class="field">Minimum FPS<input id="encoding-fps" type="number" min="5" max="90" value="25" required></label>
+                <label class="field">CPU limit (%)<input id="encoding-cpu" type="number" min="30" max="60" value="60" required></label>
+              </div>
+              <label class="field">Minimum SSIM<input id="encoding-ssim" type="number" min="0.9" max="1" step="0.001" value="0.98" required></label>
+              <p class="panel-meta">1080p H.264 · 1024 MiB · SSIM measures similarity to the source. CPU uses all Linux cores as the denominator.</p>
+            </div>
+            <div id="linux-settings" hidden>
+              <label class="field">Tune a workload
+                <select required id="linux-target"><option value="">Discovering workloads…</option></select>
+              </label>
+              <div class="two-fields">
+                <label class="field">CPU limit (%)<input required id="linux-cpu" type="number" min="15" max="6400" value="75"></label>
+                <label class="field">RAM (MiB)<input required id="linux-ram" type="number" min="64" max="65536" value="256"></label>
+              </div>
+              <label class="field">Minimum input (MiB/s)<input id="linux-read" type="number" required min="0" max="100000" value="5"></label>
+              <p class="panel-meta">100% CPU equals one logical core. Use 0 for apps without a read-rate goal.</p>
+              <details><summary>Connect your own Linux app</summary>
+                <p>Start a new workload in Ubuntu. Replace my-app with its command, refresh the list and select the scope above.</p>
+                <pre>systemd-run --user --scope --unit=forkos-optin-demo.scope -p CPUWeight=100 -p MemoryAccounting=yes -- my-app</pre>
+                <p>Controls affect the whole scope. Stop restores default limits and leaves your app running.</p>
+              </details>
+            </div>
+            <div class="two-fields" id="search-settings">
+              <label class="field">Start profile
+                <select id="profile">
+                  <option value="memory">High RAM</option>
+                  <option value="queue">Long queue</option>
+                  <option value="balanced">Balanced</option>
+                </select>
+              </label>
+              <label class="field">Initial req/s
+                <select id="rate"><option>20</option><option>60</option></select>
+              </label>
+            </div>
+            <div id="game-settings" hidden>
+              <div id="game-linux-help" hidden>
+                <strong id="game-ready" role="status">Checking Linux setup…</strong>
+                <p class="panel-meta">Graphics and Linux controls share one process. CPU is a percentage of total guest capacity. MemoryHigh is a soft threshold.</p>
+              </div>
+              <label class="field">Starting graphics
+                <select id="graphics"><option value="quality">Quality · 100% / 4× MSAA</option><option value="balanced">Balanced · 75% / MSAA off</option></select>
+              </label>
+              <div class="two-fields">
+                <label class="field">Minimum FPS<input required id="fps" type="number" min="5" max="90" value="14"></label>
+                <label class="field">CPU limit (%)<input required id="cpu" type="number" min="1" max="100" value="55"></label>
+              </div>
+              <label class="field">Game RAM limit (MiB)<input required id="game-memory" type="number" min="128" max="16384" value="1024"></label>
+            </div>
+            <div class="two-fields" id="search-limits">
+              <label class="field">RAM limit (MiB)<input required id="memory" type="number" min="16" max="256" value="56"></label>
+              <label class="field">p95 limit (ms)<input required id="latency" type="number" min="10" max="3000" value="200"></label>
+            </div>
+            <div class="two-fields options">
+              <label class="field">Trials per check<input required id="budget" type="number" min="1" max="8" value="4"></label>
+              <label class="web-option"><input id="web" type="checkbox" checked> Read web docs</label>
+            </div>
+          </fieldset>
+          <p class="panel-meta" id="scope">Only the isolated search replica changes.</p>
+          <p class="panel-meta" id="cost"></p>
+          <div class="controls">
+            <button class="button button-primary" type="submit" id="start" disabled>Start task</button>
+            <button class="button button-secondary" type="button" id="switch" hidden>Change load</button>
+            <button class="button button-secondary" type="button" id="stop" hidden>Stop</button>
+          </div>
+          <p id="error" role="alert" hidden></p>
+        </form>
+        <section class="panel context">
+          <header class="panel-heading"><h2>Agent context</h2></header>
+          <div class="context-body">
+            <p id="memory-summary" class="panel-meta"></p>
+            <div id="sources"></div>
+            <details id="context-detail" hidden><summary>Inspect context</summary><pre id="context"></pre></details>
+          </div>
+        </section>
+      </div>
+      <div class="results-column">
+        <section class="panel measurements">
+          <header class="panel-heading">
+            <div><h2 id="current">Search replica</h2><p class="panel-meta" id="process"></p></div>
+            <span class="badge" role="status" id="status">Ready</span>
+          </header>
+          <p class="summary" id="summary"></p>
+          <section id="proof" aria-label="Constraint checks" hidden>
+            <div class="proof-heading"><h3 id="score"></h3><span id="comparison"></span></div>
+            <table id="constraints" aria-label="Targets and measured results"></table>
+            <p id="impact"></p>
+          </section>
+          <div id="bottleneck" hidden>
+            <h3>Bottleneck indicators</h3>
+            <p id="signals"></p>
+            <p id="linux-info" class="panel-meta"></p>
+          </div>
+          <details id="trends" open>
+            <summary>Measurement trends</summary>
+            <div class="metrics" id="metrics"></div>
+          </details>
+          <div class="checkline">
+            <span id="answers"></span>
+            <span id="checks"></span>
+          </div>
+          <details class="definition">
+            <summary>How ForkOS verifies a change</summary>
+            <div id="linux-definition" hidden>
+              <p>Compare two fresh windows of at least two seconds. CPU and memory cover the selected cgroup. MemoryHigh triggers reclaim and may be exceeded. Input counts bytes read by the selected process, including cached input. It does not verify application output.</p>
+              <p>The inspector above measures one process and guest-wide pressure. Core and GPU activity are device readings. A busy device alone cannot identify the responsible app.</p>
+            </div>
+            <div id="game-definition" hidden>
+              <p>Godot reports rendered frames. Each window averages at least three seconds after warm-up. CPU is the game's share of total logical CPU capacity. RAM is the highest sampled working set on Windows or cgroup memory on Linux.</p>
+              <p>After a settings change, two new windows must pass all three targets. Failed trials roll back. Moving through the level can change the load. The game closes when the task ends.</p>
+            </div>
+            <div id="search-definition">
+            <p>Each window sends the same queries over one second, then waits for every answer. The p95 value is the time by which 95% of requests finish. It includes time in the queue. Peak RAM covers the current replica process.</p>
+            <p>Two fresh windows must pass. Every answer must match the reference, at least 90% of the offered rate must finish per second including drain time, and no request may still be waiting to start after intake. A failed trial restores the previous settings.</p>
+            </div>
+          </details>
+        </section>
+
+        <section class="panel activity">
+          <header class="panel-heading">
+            <div><h2>Activity timeline</h2><p id="usage" class="panel-meta"></p></div>
+            <label class="timeline-filter"><span class="visually-hidden">Filter activity</span>
+              <select id="filter">
+                <option value="all">All events</option><option value="decision">Decisions</option>
+                <option value="evidence">Measurements</option><option value="tool">MCP tools</option>
+                <option value="docs">Guidance</option><option value="outcome">Verification &amp; rollback</option>
+              </select>
+            </label>
+          </header>
+          <p class="empty" id="empty"></p>
+          <ol id="events" aria-label="Latest activity first" tabindex="0"></ol>
+          <footer><span id="task-id"></span><a id="export" hidden>Export task log ↓</a></footer>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

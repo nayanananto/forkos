@@ -1,0 +1,23 @@
+[
+  {
+    "index": 0,
+    "checks": 3,
+    "min_bytes": 1000000,
+    "max_bytes": 2000000,
+    "min_ssim": 0.9995
+  },
+  {
+    "index": 5,
+    "checks": 4,
+    "min_bytes": 400000,
+    "max_bytes": 850000,
+    "min_ssim": 0.998
+  },
+  {
+    "index": 0,
+    "checks": 3,
+    "min_bytes": 1000000,
+    "max_bytes": 2000000,
+    "min_ssim": 0.9995
+  }
+]

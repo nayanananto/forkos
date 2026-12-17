@@ -14,6 +14,11 @@ import base64, json, pathlib, runpy, subprocess, sys, tempfile
 with tempfile.TemporaryDirectory(prefix="forkos-agent-") as folder:
     path = pathlib.Path(folder) / "guest_worker.py"
     path.write_bytes(base64.b64decode(sys.stdin.buffer.readline().strip(), validate=True))
+    (path.parent / "search_lab.py").write_bytes(base64.b64decode(sys.stdin.buffer.readline().strip(), validate=True))
+    (path.parent / "linux_lab.py").write_bytes(base64.b64decode(sys.stdin.buffer.readline().strip(), validate=True))
+    for module in ("game_lab.py", "linux_game.py", "encode_worker.py"):
+        (path.parent / module).write_bytes(base64.b64decode(sys.stdin.buffer.readline().strip(), validate=True))
+    sys.path.insert(0, folder)
     if len(sys.argv) == 3 and sys.argv[1] == "--wiremock-jar":
         try:
             sys.argv[2] = subprocess.check_output(
@@ -53,6 +58,10 @@ class GuestBridge:
         try:
             if not native:
                 self.send(base64.b64encode(source.read_bytes()).decode("ascii"))
+                self.send(base64.b64encode(source.with_name("search_lab.py").read_bytes()).decode("ascii"))
+                self.send(base64.b64encode(source.with_name("linux_lab.py").read_bytes()).decode("ascii"))
+                for module in ("game_lab.py", "linux_game.py", "encode_worker.py"):
+                    self.send(base64.b64encode(source.with_name(module).read_bytes()).decode("ascii"))
             health = self.receive(60)
             self.kernel = health["kernel"]
             self.simulator = health["simulator"]
@@ -88,7 +97,8 @@ class GuestBridge:
 
     def call(self, operation, **arguments):
         self.send(json.dumps({"operation": operation, **arguments}))
-        return self.receive(18 if operation in {"report_start", "report_recover", "report_finish"} else 8)
+        return self.receive(18 if operation in {"report_start", "report_recover", "report_finish",
+                                                "linux_game_start", "linux_game_stop"} else 8)
 
     @property
     def online(self):

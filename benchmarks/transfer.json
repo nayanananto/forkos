@@ -1,0 +1,38 @@
+[
+  {
+    "index": 8,
+    "checks": 3,
+    "min_bytes": 2100000,
+    "max_bytes": 3100000,
+    "min_ssim": 0.997,
+    "max_cpu": 55,
+    "min_fps": 32
+  },
+  {
+    "index": 3,
+    "checks": 3,
+    "min_bytes": 3750000,
+    "max_bytes": 5300000,
+    "min_ssim": 0.9986,
+    "max_cpu": 50,
+    "min_fps": 30
+  },
+  {
+    "index": 8,
+    "checks": 2,
+    "min_bytes": 3150000,
+    "max_bytes": 3600000,
+    "min_ssim": 0.998,
+    "max_cpu": 55,
+    "min_fps": 32
+  },
+  {
+    "index": 8,
+    "checks": 2,
+    "min_bytes": 2100000,
+    "max_bytes": 3100000,
+    "min_ssim": 0.997,
+    "max_cpu": 55,
+    "min_fps": 32
+  }
+]

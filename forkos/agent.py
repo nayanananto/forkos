@@ -1,10 +1,11 @@
 """MCP client, live tool-calling planner and deterministic reference replay."""
 
 import asyncio
+import os
 import copy
 import json
 import sys
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
@@ -72,6 +73,7 @@ class MCPConnection:
         if wiremock_jar:
             arguments += ["--wiremock-jar", str(wiremock_jar)]
         server = StdioServerParameters(
+            env={"XDG_RUNTIME_DIR": os.environ["XDG_RUNTIME_DIR"]} if guest_local and "XDG_RUNTIME_DIR" in os.environ else None,
             command=sys.executable, args=arguments, cwd=str(PROJECT),
         )
         async with stdio_client(server) as (reader, writer), ClientSession(reader, writer) as session:
@@ -80,7 +82,8 @@ class MCPConnection:
             yield cls(session, tools)
 
     async def call(self, name, **arguments):
-        async with self.lock:
+        # HTTPS reads are independent of the serialized guest command channel.
+        async with (nullcontext() if name == "browse_performance_docs" else self.lock):
             request = asyncio.create_task(self.session.call_tool(name, arguments))
             try:
                 reply = await asyncio.shield(request)

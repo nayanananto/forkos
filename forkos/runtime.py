@@ -275,15 +275,18 @@ class Runtime:
             "attributed_destinations": sorted({path for event in linked for path in event.get("paths", [])}),
         }
 
-    def search_runbook(self, state, query):
+    def search_runbook(self, state, query, *, performance=False, game=False, linux=False, encoding=False):
         words = list(dict.fromkeys(re.findall(r"[a-zA-Z0-9]+", query.lower())))[:14]
         if not words:
             return {"matches": []}
         query = " OR ".join(f'"{word}"' for word in words)
         with closing(self.connect()) as db:
             rows = db.execute(
-                "SELECT source, heading, excerpt FROM runbooks WHERE runbooks MATCH ? ORDER BY bm25(runbooks,0,3,1) LIMIT 3",
-                (query,),
+                "SELECT source, heading, excerpt FROM runbooks WHERE runbooks MATCH ? "
+                "AND (source IN ('performance.md', 'game.md', 'linux.md', 'encoding.md')) = ? AND (source = 'game.md') = ? "
+                "AND (source = 'linux.md') = ? AND (source = 'encoding.md') = ? "
+                "ORDER BY bm25(runbooks,0,3,1) LIMIT 3",
+                (query, performance, game, linux, encoding),
             ).fetchall()
         return {"matches": [{"source": source, "heading": heading, "excerpt": excerpt} for source, heading, excerpt in rows]}
 

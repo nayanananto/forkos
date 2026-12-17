@@ -1,17 +1,216 @@
 """Local stdio boundary for the virtual OS, runbooks and recovery."""
 
 import argparse
+from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
 
 from .guest_bridge import GuestBridge
+from .game_lab import GameLab
+from .guidance import Documentation
 from .live import LiveWorkspace
 from .runtime import ActionError, Runtime
+from .search_lab import BATCHES, RATES, SAMPLE, WORKERS, SearchLab
 
 
 def make_server(runtime):
     server = FastMCP("ForkOS Virtual Workspace", log_level="WARNING")
     live = LiveWorkspace(runtime)
+    docs = Documentation()
+    replica = None if runtime.guest else SearchLab()
+    game = GameLab()
+
+    def linux(action, **params):
+        if not runtime.guest:
+            return {"ok": False, "error": "Start ForkOS with --guest-local or --wsl-distro Ubuntu."}
+        try:
+            return runtime.guest.call("linux_" + action, **params)
+        except (ValueError, OSError) as error:
+            return {"ok": False, "error": str(error)}
+
+    @server.tool()
+    def start_encoding(run_id: str, max_cpu: int) -> dict:
+        """Start a video benchmark against the fixed local source."""
+        return linux("encode_start", run_id=run_id, max_cpu=max_cpu)
+
+    @server.tool()
+    def observe_encoding(run_id: str, index: int, seconds: int) -> dict:
+        """Start or poll one clip and measure CPU, RAM, speed and SSIM."""
+        return linux("encode_observe", run_id=run_id, index=index, seconds=seconds)
+
+    @server.tool()
+    def configure_encoding(run_id: str, preset: Literal["medium", "fast", "faster", "veryfast", "superfast", "ultrafast"],
+                           threads: int, crf: int, cpu: int, weight: Literal[100, 200, 300], reason: str) -> dict:
+        """Set x264 options and Linux CPU percentage and weight for the next clip."""
+        return linux("encode_configure", run_id=run_id, preset=preset, threads=threads, crf=crf, cpu=cpu, weight=weight)
+
+    @server.tool()
+    def stop_encoding(run_id: str) -> dict:
+        """Release the owned FFmpeg benchmark."""
+        return linux("encode_stop", run_id=run_id)
+
+    @server.tool()
+    def search_encoding_runbook(query: str) -> dict:
+        """Retrieve local FFmpeg tuning guidance."""
+        return {"ok": True, **runtime.search_runbook(None, query[:240], performance=True, encoding=True)}
+
+    @server.tool()
+    def discover_linux_apps() -> dict:
+        """List same-user Linux processes, opt-in scopes and supported controls."""
+        return linux("discover")
+
+    @server.tool()
+    def diagnose_linux_app(key: str) -> dict:
+        """Read-only process inspection. Compare two observations using the process start identity."""
+        return linux("inspect", key=key)
+
+    @server.tool()
+    def start_linux_lab(run_id: str, target: str, max_cpu: int, max_mib: int) -> dict:
+        """Host control. Open a managed Linux workload or attach to a dedicated opt-in scope."""
+        return linux("start", run_id=run_id, target=target, max_cpu=max_cpu, max_mib=max_mib)
+
+    @server.tool()
+    def observe_linux(run_id: str) -> dict:
+        """Measure CPU, pressure, memory, progress and bottleneck indicators for the original scope."""
+        return linux("observe", run_id=run_id)
+
+    @server.tool()
+    def configure_linux(run_id: str, quota: int, weight: int, high: int, io_weight: int, reason: str) -> dict:
+        """Set Linux scope quota in CPU percent, CPU weight, memory.high in MiB (0 leaves it unlimited)
+        and IO weight within the allowed ranges. Give a concise evidence-based reason."""
+        if not reason.strip() or len(reason) > 400:
+            return {"ok": False, "error": "A brief reason is required."}
+        return linux("configure", run_id=run_id, quota=quota, weight=weight, high=high, io_weight=io_weight)
+
+    @server.tool()
+    def stop_linux_lab(run_id: str) -> dict:
+        """Stop a lab demo or restore defaults on the selected opt-in scope."""
+        return linux("stop", run_id=run_id)
+
+    @server.tool()
+    def search_linux_runbook(query: str) -> dict:
+        """Read Linux resource guidance from the local index."""
+        return {"ok": True, **runtime.search_runbook(None, query[:240], performance=True, linux=True)}
+
+    @server.tool()
+    def linux_game_status() -> dict:
+        """Check the Linux engine, assets and guest environment without launching anything."""
+        return linux("game_status")
+
+    @server.tool()
+    def start_linux_game(run_id: str, profile: str, min_fps: int, max_cpu: int, max_mib: int) -> dict:
+        """Host control. Start TPS in an isolated Linux user scope."""
+        return linux("game_start", run_id=run_id, profile=profile, min_fps=min_fps, max_cpu=max_cpu, max_mib=max_mib)
+
+    @server.tool()
+    def observe_linux_game(run_id: str) -> dict:
+        """Read rendered frames and corresponding cgroup measurements for this PID."""
+        return linux("game_observe", run_id=run_id)
+
+    @server.tool()
+    def configure_linux_game(run_id: str, scale: int, aa: int, shadows: bool, cap: int, cpu_limit: int,
+                             weight: int, high: int, reason: str) -> dict:
+        """Set TPS graphics and Linux limits together. scale is a percentage, aa=0/1/2 means off/2x/4x.
+        cap is FPS. cpu_limit is percent of total CPU, weight is CPU weight, high is MemoryHigh MiB.
+        Zero for cpu_limit or high removes that limit. Give a short reason citing measurements."""
+        if not reason.strip() or len(reason) > 400:
+            return {"ok": False, "error": "A brief reason is required."}
+        return linux("game_configure", run_id=run_id, scale=scale, aa=aa, shadows=shadows, cap=cap,
+                     cpu_limit=cpu_limit, weight=weight, high=high)
+
+    @server.tool()
+    def stop_linux_game(run_id: str) -> dict:
+        """Close only the game owned by this task, releasing its transient Linux limits."""
+        return linux("game_stop", run_id=run_id)
+
+    def game_action(operation, *args):
+        try:
+            return {"ok": True, **operation(*args)}
+        except (ValueError, OSError) as error:
+            return {"ok": False, "error": str(error)}
+
+    @server.tool()
+    def start_game(run_id: str, profile: str, min_fps: int, max_cpu: int, max_mib: int) -> dict:
+        """Host control. Launch the local Godot TPS level."""
+        return game_action(game.start, run_id, profile, min_fps, max_cpu, max_mib)
+
+    @server.tool()
+    def observe_game(run_id: str) -> dict:
+        """Read frame rate, normalized process CPU and sampled peak RAM for this generation."""
+        return game_action(game.observe, run_id)
+
+    @server.tool()
+    def configure_game(run_id: str, scale: int, shadows: bool, aa: int, cap: int, reason: str) -> dict:
+        """Change Godot graphics live. Scale is 50, 60, 75, 85 or 100 percent. Shadows is boolean.
+        MSAA index aa is 0 for off, 1 for 2x, 2 for 4x. Cap is 10 to 120 FPS. Explain briefly."""
+        if not reason.strip() or len(reason) > 400:
+            return {"ok": False, "error": "Include a short reason."}
+        return game_action(game.configure, run_id, scale, aa, shadows, cap)
+
+    @server.tool()
+    def stop_game(run_id: str) -> dict:
+        """Host control. Stop the game launched for this task."""
+        return game_action(game.stop, run_id)
+
+    @server.tool()
+    def search_game_runbook(query: str) -> dict:
+        """Find guidance for the Godot TPS workload."""
+        return {"ok": True, **runtime.search_runbook(None, query[:240], performance=True, game=True)}
+
+    def search_action(operation, run_id, **args):
+        try:
+            if runtime.guest:
+                return runtime.guest.call("search_" + operation, run_id=run_id, **args)
+            if operation == "start":
+                args["index"] = SAMPLE
+            return {"ok": True, **getattr(replica, operation)(run_id, **args)}
+        except (OSError, ValueError) as error:
+            return {"ok": False, "error": str(error) if isinstance(error, ValueError) else "Search replica failed."}
+
+    @server.tool()
+    def start_search_lab(run_id: str, workers: int, batch: int, rate: int) -> dict:
+        """Host control. Pin the input and start a disposable search replica."""
+        return search_action("start", run_id, workers=workers, batch=batch, rate=rate)
+
+    @server.tool()
+    def observe_search(run_id: str) -> dict:
+        """Read a measured window from the owned search replica."""
+        return search_action("observe", run_id)
+
+    @server.tool()
+    def configure_search(run_id: str, workers: int, batch: int, reason: str) -> dict:
+        """Try a fresh replica with 2, 4, 6 or 8 workers and 8, 16, 32 or 64 pages per batch.
+        Provide one short evidence-based reason. Input and request rate stay fixed."""
+        if workers not in WORKERS or batch not in BATCHES or not reason.strip() or len(reason) > 400:
+            return {"ok": False, "error": "Choose an allowed worker and batch combination with a short reason."}
+        current = observe_search(run_id)
+        if not current.get("ok"):
+            return current
+        return search_action("configure", run_id, workers=workers, batch=batch, rate=current["config"]["rate"])
+
+    @server.tool()
+    def set_search_load(run_id: str, rate: int) -> dict:
+        """Host control. Switch the monitored request load between 20 and 60 per second."""
+        current = observe_search(run_id)
+        if not current.get("ok") or rate not in RATES:
+            return {"ok": False, "error": "Choose an active replica and a supported request rate."}
+        return search_action("configure", run_id, **{**current["config"], "rate": rate})
+
+    @server.tool()
+    def stop_search_lab(run_id: str) -> dict:
+        """Host control. Stop only the replica that belongs to this task."""
+        return search_action("stop", run_id)
+
+    @server.tool()
+    def search_performance_runbook(query: str) -> dict:
+        """Retrieve local performance guidance from the SQLite FTS5 runbook index."""
+        return {"ok": True, **runtime.search_runbook(None, query[:240], performance=True)}
+
+    @server.tool()
+    async def browse_performance_docs(query: str) -> dict:
+        """Search official FFmpeg, Godot, Linux and Python documentation and read relevant passages.
+        Specify technical terms for the issue, such as memory, threads, queue or tracemalloc."""
+        return await docs.browse(query)
 
     def host_action(action, *values):
         try:
