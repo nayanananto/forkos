@@ -1,6 +1,6 @@
 """Selective local inference on top of the measured FFmpeg controller."""
 import asyncio
-from math import ceil, log, log2
+from math import ceil, floor, log, log2
 import httpx
 
 from classic_feedback import choose
@@ -124,6 +124,33 @@ def coordinated(rows, goal):
     return None
 
 
+def conflict_step(rows, goal, seen):
+    """When quality conflicts with size, keep promising new presets across rollback."""
+    original = rows[0]
+    conflict = {"quality", "bytes_above_max"}
+    if not conflict.issubset(original["failed"]):
+        return None
+    active = next((r for r in reversed(rows) if r["config"] != original["config"]), original)
+    m, c = active["sample"], active["config"]
+    if "quality" in active["failed"] and m["bytes"] < goal["max_bytes"]:
+        target = max(goal["min_bytes"], .96 * goal["max_bytes"])
+        step = max(1, ceil(6 * log2(target/m["bytes"])))
+        cfg = dict(c, crf=max(18, c["crf"]-step))
+        if signature(cfg) not in seen:
+            return cfg
+    if not conflict.issubset(active["failed"]):
+        return None
+    # Independent numerical alternative. Budget a preset change from FPS headroom.
+    tried = {r["config"]["preset"] for r in rows}
+    steps = max(1, floor(log(max(1,m["fps"]/goal["min_fps"]), 1.30)))
+    pos = max(0, PRESETS.index(c["preset"]) - steps)
+    options = [p for p in PRESETS if p not in tried]
+    if options:
+        preset = min(options, key=lambda p: abs(PRESETS.index(p) - pos))
+        return dict(c, preset=preset, threads=c["threads"] or 2, cpu=max(30,goal["max_cpu"]-1))
+    return None
+
+
 class Selective:
     """Allow one bounded model planning episode per phase, then use feedback."""
     enable_model = True
@@ -142,7 +169,11 @@ class Selective:
             last = next((r for r in reversed(self.observed) if r["config"] != entry), self.observed[-1])
             failed = set(last["failed"])
             compression = size_correction(last, goal, seen)
-            if compression:
+            alternate = conflict_step(self.observed, goal, seen)
+            if alternate:
+                candidate, source = alternate, "conflict_feedback"
+                reason = "opposing_quality_size" if not s["attempt"] else "bisection"
+            elif compression:
                 candidate, source, reason = compression, "size_correction", "bisection"
             elif "memory" in failed or "fps" in failed or reason == "no_progress":
                 joint = coordinated(self.observed, goal)

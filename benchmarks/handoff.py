@@ -14,7 +14,7 @@ PHASE = Phase(index=0, checks=2, min_fps=22, min_ssim=.9959, min_bytes=1900000,
 
 
 async def main():
-    for i in range(3):
+    for i in range(5):
         await run_group([PHASE], Path("results")/f"handoff-{i}", i, "qwen3:14b",
                         False, ["coordinated", "hybrid"], START)
     # Only after every trial: check whether these requirements were feasible here.

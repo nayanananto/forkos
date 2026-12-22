@@ -169,3 +169,18 @@ def test_single_axis_size_correction_respects_limits():
     assert size_correction(r, g, {signature(cfg)}) is None
     r["failed"].append("quality")
     assert size_correction(r, g, set()) is None
+
+
+def test_conflicting_size_and_quality_keep_new_preset_after_rollback():
+    from forkos.hybrid import conflict_step
+    from forkos.adaptive import signature
+    start = row(24, 1020, preset="superfast")
+    start["failed"] = ["quality","bytes_above_max"]
+    start["sample"].update(fps=80,ssim=.97)
+    new = row(24,830,preset="fast")
+    new["failed"] = ["quality","bytes_below_min"]
+    new["sample"]["ssim"] = .98
+    assert conflict_step([start], GOAL, set())["preset"] != "superfast"
+    seq = [start,new,start]
+    answer = conflict_step(seq, GOAL, {signature(r["config"]) for r in seq})
+    assert answer["preset"] == "fast" and 18 <= answer["crf"] < 24

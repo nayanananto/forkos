@@ -205,6 +205,14 @@ class Adaptive(Harness):
     async def infer(self, response_type, instructions, context):
         schema = response_type.model_json_schema()
         focus = context.get("trial_misses", {})
+        conflict = (response_type is Experiment and getattr(self,"enable_model",False)
+                    and {"quality", "bytes_above_max"}.issubset(self.observed[0]["failed"]))
+        if conflict:
+            ruled_out = self.observed[0]["config"]["preset"]
+            field = schema["properties"]["preset"]
+            field["enum"] = [p for p in field["enum"] if p != ruled_out]
+            context = dict(context, conflict="The current preset has an empty estimated CRF interval. "
+                           "Size and quality require opposite moves. Explore a different preset.")
         if response_type is Experiment and focus:
             schema["properties"]["metric"]["enum"] = list(focus)
             stalled = context.get("low_response", [])
@@ -241,6 +249,8 @@ class Adaptive(Harness):
                        answer=raw, tokens=tokens, seconds=round(time.monotonic()-t, 2))
         result = response_type.model_validate_json(raw)
         if response_type is Experiment:
+            if conflict and result.preset == ruled_out:
+                raise ValueError("Repeated the infeasible preset")
             if result.crf > self.max_crf:
                 raise ValueError("Outside the current CRF ceiling")
             if result.cpu > self.state["goal"]["max_cpu"]:
