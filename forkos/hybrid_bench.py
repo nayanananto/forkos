@@ -22,7 +22,7 @@ def save(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf8")
 
 
-async def run_one(folder, policy, schedule, model, seed, previous=None):
+async def run_one(folder, policy, schedule, model, seed, previous=None, starting_profile=None):
     folder.mkdir(parents=True, exist_ok=False)
     db = folder / "session.sqlite3"
     cold, warm = ARMS[policy]
@@ -34,6 +34,7 @@ async def run_one(folder, policy, schedule, model, seed, previous=None):
         else:
             session = warm(conn, TaskLog(db), folder, *experience(previous, allow_empty=True), "adaptive")
         session.seed = seed
+        session.starting_profile = starting_profile
         await session.start()
         await session.task
         state = session.state
@@ -52,7 +53,7 @@ async def run_one(folder, policy, schedule, model, seed, previous=None):
             audit(folder)
 
 
-async def run_group(schedule, folder, repeat, model, replay, arms):
+async def run_group(schedule, folder, repeat, model, replay, arms, starting_profile=None):
     check(1 <= len(schedule) <= 8, "invalid schedule")
     order = list(arms)
     if repeat % (2 * len(order)) >= len(order):
@@ -62,9 +63,10 @@ async def run_group(schedule, folder, repeat, model, replay, arms):
     seed = 42 + 101 * repeat
     folder.mkdir(parents=True, exist_ok=False)
     save(folder / "design.json", dict(order=order, seed=seed, replay=replay, repeat=repeat, model=model,
+                                      starting_profile=starting_profile,
                                       phases=[p.model_dump() for p in schedule]))
     for arm in order:
-        await run_one(folder / arm, arm, schedule, model, seed)
+        await run_one(folder / arm, arm, schedule, model, seed, starting_profile=starting_profile)
     if replay:
         for arm in reversed(order):
             await run_one(folder / (arm + "-stream"), arm, schedule, model, seed, folder / arm)

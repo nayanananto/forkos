@@ -57,8 +57,8 @@ def verify_group(folder):
                     check(j["number"] == r["phase_id"] == n and j["config"] == r["config"] and
                           j["failed"] == r["failed"] and j["index"] == r["sample"]["index"], "job mismatch")
             else:
-                check(trace[0]["config"] == dict(preset="medium",threads=0,cpu=0,weight=100,crf=23),
-                      "starting configuration")
+                start = design.get("starting_profile") or dict(preset="medium",threads=0,cpu=0,weight=100,crf=23)
+                check(trace[0]["config"] == start == events[0]["config"], "starting configuration")
             for e in events:
                 check(e["scope"] not in scopes, "reused measurement")
                 scopes.add(e["scope"])

@@ -333,6 +333,9 @@ class Adaptive(Harness):
 
     async def encode_series(self):
         s = self.state
+        if getattr(self, "starting_profile", None) is not None:
+            # A prespecified experimental starting condition shared by every arm.
+            await super().change(self.starting_profile, "Set the previous delivery profile before measurement.")
         previous = {}
         for n, phase in enumerate(self.schedule, 1):
             self.phase, self.clip, self.seconds = n, phase.index, 10
