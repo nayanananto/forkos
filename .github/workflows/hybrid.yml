@@ -11,9 +11,9 @@ jobs:
   integration:
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 5
       matrix:
-        repeat: [2]
+        first: [3, 4, 5, 6, 7]
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     env:
@@ -21,7 +21,6 @@ jobs:
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_NUM_PARALLEL: 1
       OLLAMA_NO_CLOUD: 1
-      REPEAT: ${{ matrix.repeat }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,6 +33,9 @@ jobs:
           set -eu
           mkdir results
           nproc
+          test "$(nproc)" = 4
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >results/revision.txt
+          lscpu | grep -E '^(Architecture|CPU\(s\)|Model name|Thread\(s\) per core):' >results/hardware.txt
           free -h
           df -h .
           sudo systemctl start user@$(id -u).service
@@ -47,32 +49,13 @@ jobs:
           python -m benchmarks.ci.fixture
       - name: Load pinned local Qwen
         run: bash benchmarks/ci/integration.sh
-      - name: Matched tuning and reordered job stream
-        run: |
-          python -m forkos.hybrid_bench benchmarks/ci/pilot.json results/switch --repeat "$REPEAT" --replay
-          python -m forkos.hybrid_audit results/switch
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: First paired repetition
+        uses: ./.github/actions/paired
         with:
-          name: forkos-switch-${{ matrix.repeat }}
-          path: |
-            results/switch/**/*.json
-            results/switch/**/*.jsonl
-            results/*.json
-            results/*.txt
-          retention-days: 7
-      - name: New inputs, impossible request and recovery
-        run: |
-          python -m forkos.hybrid_bench benchmarks/ci/recovery.json results/recovery --repeat "$REPEAT"
-          python -m forkos.hybrid_audit results/recovery
-      - uses: actions/upload-artifact@v4
-        if: always()
+          repeat: '${{ matrix.first }}'
+      - name: Next seed on the same VM
+        run: echo "NEXT_SEED=$(( ${{ matrix.first }} + 5 ))" >> "$GITHUB_ENV"
+      - name: Second paired repetition
+        uses: ./.github/actions/paired
         with:
-          name: forkos-recovery-${{ matrix.repeat }}
-          path: |
-            results/recovery/**/*.json
-            results/recovery/**/*.jsonl
-            results/*.json
-            results/*.txt
-          retention-days: 7
-          if-no-files-found: warn
+          repeat: '${{ env.NEXT_SEED }}'

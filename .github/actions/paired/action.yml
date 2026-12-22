@@ -1,0 +1,44 @@
+name: Paired Linux benchmark
+description: Test the four policies, audit each suite and preserve results.
+inputs:
+  repeat:
+    description: Numeric seed index
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Matched tuning and reordered job stream
+      shell: bash
+      env:
+        REPEAT: ${{ inputs.repeat }}
+      run: |
+        python -m forkos.hybrid_bench benchmarks/ci/pilot.json "results/round-$REPEAT/switch" --repeat "$REPEAT" --replay
+        python -m forkos.hybrid_audit "results/round-$REPEAT/switch"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: forkos-switch-${{ inputs.repeat }}
+        path: |
+          results/round-${{ inputs.repeat }}/switch/**/*.json
+          results/round-${{ inputs.repeat }}/switch/**/*.jsonl
+          results/*.json
+          results/*.txt
+        retention-days: 7
+    - name: New inputs, impossible request and recovery
+      shell: bash
+      env:
+        REPEAT: ${{ inputs.repeat }}
+      run: |
+        python -m forkos.hybrid_bench benchmarks/ci/recovery.json "results/round-$REPEAT/recovery" --repeat "$REPEAT"
+        python -m forkos.hybrid_audit "results/round-$REPEAT/recovery"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: forkos-recovery-${{ inputs.repeat }}
+        path: |
+          results/round-${{ inputs.repeat }}/recovery/**/*.json
+          results/round-${{ inputs.repeat }}/recovery/**/*.jsonl
+          results/*.json
+          results/*.txt
+        retention-days: 7
+        if-no-files-found: warn

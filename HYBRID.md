@@ -15,6 +15,10 @@ A cached profile applies only to matching input, platform and job requirements. 
 
 ## Setup
 
+The overnight validation fixes both schedules before the run. Seeds 0 through 2 are development only. Five independent VM jobs each test two distinct repeat indices, pairing 3 with 8 through 7 with 12. Policies execute in rotating order within each repetition. Each VM loads the same Qwen3 14B digest. The final gate attempts a numerical correction before invoking Qwen for a persistent speed deficit. Opposing quality and file size constraints or an exhausted interval can trigger an immediate consultation. The coordinated correction now uses the center of the size band when both speed and oversize are problems and brackets presets if a speed gain violates the size ceiling.
+
+The primary comparison is ordinary job pass count and total elapsed time, with impossible jobs reported separately. Verify that every negative control fails, the entry configuration is restored, and the subsequent job is measured. Compare the hybrid against the coordinated arm before attributing any improvement to inference. The two runs per machine share hardware, so use five machine clusters when interpreting variability.
+
 Use an isolated Ubuntu x86-64 VM with four CPUs, 16 GiB RAM, an active systemd user manager, delegated CPU and memory controllers, and cgroup v2. The GitHub workflow stages synthetic video and a pinned Ollama runtime on the disposable VM. No API key, private recordings, billing credentials or external inference service are used. The workflow only runs on pushes touching its own file or the fixture directory on the experiment branch. Review its matrix before triggering it.
 
 For a local run, use a clean Linux account with an existing Ollama server on loopback and `qwen3:14b` available. Keep the home directory and output folders private for any non-synthetic workload. A trace can contain full prompts and measurements.

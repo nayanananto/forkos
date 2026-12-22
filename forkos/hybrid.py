@@ -53,6 +53,14 @@ def coordinated(rows, goal):
     # Try the most promising measured state first. Repeated entry/rollback
     # measurements do not receive extra votes.
     recent = {signature(r["config"]): r for r in rows}
+    # A cheaper preset can simultaneously increase FPS and inflate files.
+    # Use a bracket when the two ends of the search miss in opposite ways.
+    slow = [PRESETS.index(r["config"]["preset"]) for r in recent.values()
+            if "fps" in r["failed"]]
+    large = [PRESETS.index(r["config"]["preset"]) for r in recent.values()
+             if "fps" not in r["failed"] and "bytes_above_max" in r["failed"]]
+    ceiling = min(large) if large else len(PRESETS)
+    lower = max((i for i in slow if i < ceiling), default=-1)
     for r in sorted(recent.values(), key=lambda x: loss(x, goal)):
         m, c = r["sample"], r["config"]
         failed = set(r["failed"])
@@ -66,22 +74,32 @@ def coordinated(rows, goal):
         speed = goal["min_fps"] / max(.1, m["fps"])
         step = max(0, ceil(log(speed * 1.10, 1.30))) if speed > 1 else 0
         if "memory" in failed:
-            threads = max(1, threads - 1)
+            if "fps" not in failed and m["fps"] > 1.25 * goal["min_fps"]:
+                threads = max(1, threads - 1)
             step = max(1, step)
         pos = PRESETS.index(c["preset"])
         target = max(goal["min_bytes"], min(m["bytes"], goal["max_bytes"]))
+        if step and "bytes_above_max" in failed:
+            # Leave space for the file-size penalty when switching presets.
+            target = (goal["min_bytes"] + goal["max_bytes"]) / 2
+            step = max(1, round(log(max(1, speed * 1.10), 1.30)))
         ratio = m["bytes"] / target
         # Six CRF points per doubling is only a rough prior. Bound each jump.
-        distance = min(3, ceil(6 * abs(log2(max(.01,ratio)))))
+        distance = min(4, ceil(6 * abs(log2(max(.01,ratio)))))
         delta = distance if ratio > 1 else -distance
         if "quality" in failed and delta <= 0:
             delta = min(-1, delta)
         crf = min(24, max(18, c["crf"] + delta))
         if step == 0 and delta == 0:
             continue
-        for shift in ([step, step+1, max(0,step-1)] if step else [0]):
-            preset = PRESETS[min(len(PRESETS)-1, pos + shift)]
+        indices = [pos+step, pos+step+1, pos+step-1] if step else [pos]
+        if lower >= 0 and large:
+            indices = [ceiling-1, (lower+ceiling)//2, lower] + [i for i in indices if i < ceiling]
+        for i in indices:
+            preset = PRESETS[min(len(PRESETS)-1, i)]
             candidate = dict(c, threads=threads, cpu=cap, preset=preset, crf=crf)
+            if i in slow and crf < 24 and "quality" not in failed and m["ssim"] > goal["min_ssim"]:
+                candidate["crf"] += 1
             if signature(candidate) not in seen:
                 return candidate
     return None
@@ -116,7 +134,10 @@ class Selective:
                                  and self.rule.effect_of_increasing_adjust == "raises")
                 if next_point and not contradictory:
                     candidate, source = next_point, "feedback"
+            # Spend a first numerical trial on a measurable coupled error, then
+            # escalate only if it persists. Do not wait on an empty search space.
             if (self.enable_model and reason != "bisection" and source != "feedback"
+                    and (s["attempt"] > 0 or candidate is None or reason == "opposing_quality_size")
                     and getattr(self, "last_intervention", None) != self.phase):
                 self.last_intervention = self.phase
                 self.log_event("intervention", trigger=reason, attempt=s["attempt"] + 1,

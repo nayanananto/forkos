@@ -31,7 +31,7 @@ def test_handoff_and_rollback_are_bounded(tmp_path, offline):
         async def call(self, tool, **args):
             result = await super().call(tool, **args)
             if result.get('sample'):
-                result["sample"]["fps"] = 15 if self.cfg["preset"] == "medium" else 45
+                result["sample"]["fps"] = 15 if self.cfg["preset"] in ("medium","superfast") else 45
             return result
 
     tools = Slow()
@@ -56,7 +56,7 @@ def test_handoff_and_rollback_are_bounded(tmp_path, offline):
     asyncio.run(run())
     events = [json.loads(x) for x in (tmp_path/"trace.jsonl").read_text().splitlines()]
     assert session.state["status"] == "completed"
-    assert session.state["calls"] == 1 and tools.done
+    assert session.state["calls"] == 2 and tools.done
     assert sum(x['kind'] == 'intervention' for x in events) == 1
     assert len(calls) == (1 if offline else 2)
     assert session.state["phases"][0]["source"] == ("coordinated" if offline else "model")
@@ -125,3 +125,15 @@ def test_joint_move_responds_to_three_misses():
     cfg = coordinated([failure], GOAL)
     assert cfg["crf"] > 20 and cfg["preset"] != failure["config"]["preset"]
     assert cfg["threads"] <= 2 and cfg["cpu"] <= 50
+
+
+def test_preset_bracket_avoids_already_oversized_extreme():
+    from forkos.hybrid import coordinated
+    slow = row(20, 1100, preset="medium")
+    slow.update(failed=["fps", "bytes_above_max"])
+    slow["sample"].update(cores=4, fps=17)
+    large = row(23, 1800, preset="superfast")
+    large.update(failed=["bytes_above_max"])
+    large["sample"].update(cores=4, fps=50)
+    result = coordinated([slow,large,slow], GOAL)
+    assert result["preset"] in ("fast","faster","veryfast")
