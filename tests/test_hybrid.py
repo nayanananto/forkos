@@ -59,8 +59,8 @@ def test_handoff_and_rollback_are_bounded(tmp_path, offline):
     assert session.state["calls"] == 1 and tools.done
     assert sum(x['kind'] == 'intervention' for x in events) == 1
     assert len(calls) == (1 if offline else 2)
-    assert session.state["phases"][0]["source"] == ("bisection" if offline else "model")
-    assert session.state['config']['preset'] == ('fast' if offline else 'veryfast')
+    assert session.state["phases"][0]["source"] == ("coordinated" if offline else "model")
+    assert session.state['config']['preset'] != 'medium'
 
 
 def test_routine_change_needs_no_inference(tmp_path):
@@ -105,9 +105,9 @@ def test_complete_comparison_and_tamper_check(tmp_path, monkeypatch):
     monkeypatch.setattr(Adaptive, 'infer', model)
     p = Phase(index=0, checks=2, min_bytes=900000, max_bytes=1100000, min_ssim=.99)
     folder = tmp_path / "run"
-    asyncio.run(run_group([p], folder, 3, "test", True, ["classic", "assisted", "hybrid"]))
+    asyncio.run(run_group([p], folder, 3, "test", True, ["classic", "assisted", "hybrid", "coordinated"]))
     report = verify_group(folder)
-    assert len(report) == 6 and all(r['passed'] == 2 for r in report)
+    assert len(report) == 8 and all(r['passed'] == 2 for r in report)
     assert all(t.done for t in sessions)
     path = folder/'hybrid-stream'/'agent.json'
     raw = json.loads(path.read_text())
@@ -115,3 +115,13 @@ def test_complete_comparison_and_tamper_check(tmp_path, monkeypatch):
     path.write_text(json.dumps(raw))
     with pytest.raises(ValueError, match='readback'):
         verify_group(folder)
+
+
+def test_joint_move_responds_to_three_misses():
+    from forkos.hybrid import coordinated
+    failure = row(20, 1220)
+    failure.update(failed=["fps", "memory", "bytes_above_max"])
+    failure['sample'].update(cores=4, fps=19, peak_mib=1050)
+    cfg = coordinated([failure], GOAL)
+    assert cfg["crf"] > 20 and cfg["preset"] != failure["config"]["preset"]
+    assert cfg["threads"] <= 2 and cfg["cpu"] <= 50

@@ -24,11 +24,13 @@ def collect(folders):
             check(d["seed"] == 42 + 101*seed, "seed mismatch")
             check((seed, suite) not in seen, "duplicate group")
             seen.add((seed, suite))
-            check(sorted(d["order"]) == ["assisted", "classic", "hybrid"], "incomplete comparison")
             order = ["classic", "assisted", "hybrid"]
-            if seed % 6 >= 3:
+            if "coordinated" in d["order"]:
+                order.append("coordinated")
+            check(recipes.setdefault("arms",tuple(order)) == tuple(order), "mixed policy versions")
+            if seed % (2 * len(order)) >= len(order):
                 order.reverse()
-            offset = seed % 3
+            offset = seed % len(order)
             check(order[offset:] + order[:offset] == d["order"], "arm order")
             check(d["replay"] == (suite == "switch"), "incorrect replay")
             check(recipes.setdefault(suite,d["phases"]) == d["phases"], "changed workload")
@@ -72,11 +74,11 @@ def collect(folders):
 def render(rows):
     n = len(set(r["repeat"] for r in rows))
     lines = ["# ForkOS hybrid benchmark", "",
-        f"{n} matched repetitions per policy. The baseline, model-assisted controller and hybrid share a runner within each repetition. Different repetitions can use different hardware.",
+        f"{n} matched repetitions per policy. All policies share a runner within each repetition. Different repetitions can use different hardware.",
         "", "Each timing includes measurements, inference and verification. Setup and downloads are excluded. A job passes when FPS, size, SSIM, CPU and memory all meet their bounds.",
         "", "| Suite | Policy | Jobs passed | Excluding one-byte targets | Median time (s) | Model calls | Rollbacks | Planner errors |",
         "|---|---|---:|---:|---:|---:|---:|---:|"]
-    arms = ("classic","assisted","hybrid")
+    arms = sorted({r["arm"] for r in rows})
     for mode,suite in [("cold","switch"),("replay","switch"),("cold","recovery")]:
         for arm in arms:
             select = [r for r in rows if (r["mode"],r["suite"],r["arm"]) == (mode,suite,arm)]

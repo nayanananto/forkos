@@ -25,7 +25,8 @@ def verify_group(folder):
             path = folder / (arm + ("-stream" if replay else ""))
             s = read(path / "agent.json")
             check(s["arm"] == arm and s["seed"] == design["seed"] and not s["active"], "arm mismatch")
-            check(s["model"] == ("bisection" if arm == "classic" else design["model"]), "model mismatch")
+            check(s["model"] == {"classic":"bisection","coordinated":"coordinated"}.get(arm,design["model"]),
+                  "model mismatch")
             identities.add((s["input_hash"], s["platform"]))
             rows = s["segments"]
             trace = [json.loads(line) for line in (path / "trace.jsonl").read_text(encoding="utf8").splitlines()]
@@ -36,7 +37,7 @@ def verify_group(folder):
             check(s["calls"] <= 8 and len(models) == s["inferences"] and
                   sum(e["tokens"] for e in models) == s["tokens"], "budget or token mismatch")
             gates = [e for e in trace if e["kind"] == "intervention"]
-            if arm == "classic":
+            if arm in ("classic", "coordinated"):
                 check(not models and not gates, "classical policy invoked a model")
             if arm == "hybrid":
                 triggered = {e["phase"]:e["t"] for e in gates}

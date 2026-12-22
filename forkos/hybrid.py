@@ -1,5 +1,6 @@
 """Selective local inference on top of the measured FFmpeg controller."""
 import asyncio
+from math import ceil, log, log2
 import httpx
 
 from classic_feedback import choose
@@ -39,8 +40,57 @@ def route(rows, goal):
     return "bisection", candidate
 
 
+PRESETS = ("medium", "fast", "faster", "veryfast", "superfast", "ultrafast")
+
+
+def coordinated(rows, goal):
+    """Combine speed, memory and size corrections instead of serializing them.
+
+    Step sizes are starting estimates. Only measurements can accept a change.
+    No profile, workload index, phase number or calibration table is consulted.
+    """
+    seen = {signature(r["config"]) for r in rows}
+    # Try the most promising measured state first. Repeated entry/rollback
+    # measurements do not receive extra votes.
+    recent = {signature(r["config"]): r for r in rows}
+    for r in sorted(recent.values(), key=lambda x: loss(x, goal)):
+        m, c = r["sample"], r["config"]
+        failed = set(r["failed"])
+        cap = goal["max_cpu"]
+        if c["cpu"] and "cpu" in failed:
+            cap = min(cap, c["cpu"] - 2)
+        elif "fps" in failed:
+            cap -= 1  # allow a sampling margin for a saturated scope
+        cap = max(30, cap)
+        threads = max(1, min(6, ceil(cap * m["cores"]/100)))
+        speed = goal["min_fps"] / max(.1, m["fps"])
+        step = max(0, ceil(log(speed * 1.10, 1.30))) if speed > 1 else 0
+        if "memory" in failed:
+            threads = max(1, threads - 1)
+            step = max(1, step)
+        pos = PRESETS.index(c["preset"])
+        target = max(goal["min_bytes"], min(m["bytes"], goal["max_bytes"]))
+        ratio = m["bytes"] / target
+        # Six CRF points per doubling is only a rough prior. Bound each jump.
+        distance = min(3, ceil(6 * abs(log2(max(.01,ratio)))))
+        delta = distance if ratio > 1 else -distance
+        if "quality" in failed and delta <= 0:
+            delta = min(-1, delta)
+        crf = min(24, max(18, c["crf"] + delta))
+        if step == 0 and delta == 0:
+            continue
+        for shift in ([step, step+1, max(0,step-1)] if step else [0]):
+            preset = PRESETS[min(len(PRESETS)-1, pos + shift)]
+            candidate = dict(c, threads=threads, cpu=cap, preset=preset, crf=crf)
+            if signature(candidate) not in seen:
+                return candidate
+    return None
+
+
 class Selective:
     """Allow one bounded model planning episode per phase, then use feedback."""
+    enable_model = True
+
     async def plan(self, allow_browse):
         s = self.state
         goal = s["goal"]
@@ -50,11 +100,23 @@ class Selective:
         if not candidate or signature(candidate) in seen:
             reason, candidate = route(self.observed, goal)
             source = "bisection"
-            if self.rule is not None:
+            # A one-knob hypothesis cannot fix independent violations together.
+            entry = self.observed[0]["config"]
+            last = next((r for r in reversed(self.observed) if r["config"] != entry), self.observed[-1])
+            failed = set(last["failed"])
+            if "memory" in failed or "fps" in failed or reason == "no_progress":
+                joint = coordinated(self.observed, goal)
+                if joint:
+                    candidate, source = joint, "coordinated"
+            if self.rule is not None and source != "coordinated":
                 next_point = refine(self.rule, goal, self.observed, seen.union(self.rejected))
-                if next_point:
+                # A hypothesis about file size must agree with the encoder's
+                # direction before we use it for more than the initial trial.
+                contradictory = (self.rule.adjust == "crf" and self.rule.metric in ("bytes", "ssim")
+                                 and self.rule.effect_of_increasing_adjust == "raises")
+                if next_point and not contradictory:
                     candidate, source = next_point, "feedback"
-            if (reason != "bisection" and source != "feedback"
+            if (self.enable_model and reason != "bisection" and source != "feedback"
                     and getattr(self, "last_intervention", None) != self.phase):
                 self.last_intervention = self.phase
                 self.log_event("intervention", trigger=reason, attempt=s["attempt"] + 1,
@@ -84,3 +146,11 @@ class Hybrid(Selective, Adaptive):
 
 class HybridStream(Selective, Stream):
     pass
+
+
+class Coordinated(Hybrid):
+    enable_model = False
+
+
+class CoordinatedStream(HybridStream):
+    enable_model = False

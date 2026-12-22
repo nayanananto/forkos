@@ -11,10 +11,11 @@ from classic_feedback import Cold, Warm
 from .adaptive import Adaptive, Phase, MCPConnection, TaskLog
 from .adaptive_audit import audit, check, misses
 from .adaptive_stream import Stream, experience
-from .hybrid import Hybrid, HybridStream
+from .hybrid import Hybrid, HybridStream, Coordinated, CoordinatedStream
 
 
-ARMS = {"classic": (Cold, Warm), "assisted": (Adaptive, Stream), "hybrid": (Hybrid, HybridStream)}
+ARMS = {"classic": (Cold, Warm), "assisted": (Adaptive, Stream), "hybrid": (Hybrid, HybridStream),
+        "coordinated": (Coordinated, CoordinatedStream)}
 
 
 def save(path, data):
@@ -28,7 +29,7 @@ async def run_one(folder, policy, schedule, model, seed, previous=None):
     async with MCPConnection.open(db, guest_local=True) as conn:
         if previous is None:
             save(folder / "schedule.json", [p.model_dump() for p in schedule])
-            session = cold(conn, TaskLog(db), model if policy != "classic" else "bisection",
+            session = cold(conn, TaskLog(db), {"classic":"bisection", "coordinated":"coordinated"}.get(policy,model),
                            schedule, folder)
         else:
             session = warm(conn, TaskLog(db), folder, *experience(previous, allow_empty=True), "adaptive")
@@ -44,7 +45,7 @@ async def run_one(folder, policy, schedule, model, seed, previous=None):
         check(state["status"] in ("completed", "needs_review") and
               len(state["segments"]) == sum(p.checks for p in session.schedule), state["summary"])
         check(all(misses(r["sample"], r["goal"]) == r["failed"] for r in state["segments"]), "score")
-        if policy == "classic":
+        if policy in ("classic", "coordinated"):
             check(state["inferences"] == 0, "Unexpected inference")
         print("FINISHED", folder, state["summary"], state["elapsed"], state["inferences"], flush=True)
         if previous is None:
@@ -54,7 +55,7 @@ async def run_one(folder, policy, schedule, model, seed, previous=None):
 async def run_group(schedule, folder, repeat, model, replay, arms):
     check(1 <= len(schedule) <= 8, "invalid schedule")
     order = list(arms)
-    if repeat % 6 >= 3:
+    if repeat % (2 * len(order)) >= len(order):
         order.reverse()
     n = repeat % len(order)
     order = order[n:] + order[:n]
