@@ -16,5 +16,5 @@ for i in 1 2 3; do
 done
 curl -fsS "$OLLAMA_HOST/api/tags" | tee results/models.json
 python -c "import json; assert any(m['digest'].startswith('bdbd181c33f2') for m in json.load(open('results/models.json'))['models'])"
-python -m forkos.adaptive results/pilot.json results/pilot
-python -m forkos.adaptive_audit results/pilot
+python -m forkos.hybrid_bench benchmarks/ci/pilot.json results/probe --arms hybrid classic
+python -m forkos.adaptive_audit results/probe/{hybrid,classic}

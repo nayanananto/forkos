@@ -262,6 +262,8 @@ class Harness:
         if self.encoding:
             timeout = 330
             options = dict(index=self.clip, seconds=self.seconds)
+            if s["goal"].get("stress", "none") != "none":
+                options["stress"] = s["goal"]["stress"]
         deadline = asyncio.get_running_loop().time() + timeout
         while asyncio.get_running_loop().time() < deadline:
             receipt = await self.call(self.observe_tool, run_id=s["id"], **options)

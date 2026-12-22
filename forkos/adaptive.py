@@ -27,6 +27,7 @@ class Phase(BaseModel):
     min_ssim: float = Field(ge=.9, le=1)
     min_fps: int = Field(default=25, ge=5, le=90)
     max_cpu: int = Field(default=60, ge=30, le=60)
+    stress: Literal["none", "resident", "io"] = "none"
 
     @model_validator(mode="after")
     def bounds(self):
@@ -167,6 +168,8 @@ class Adaptive(Harness):
     async def sample(self):
         row = await super().sample()
         m = row["sample"]
+        if m.get("stress", "none") != self.state["goal"].get("stress", "none"):
+            raise ToolError("Unexpected pressure profile")
         if (m["frames"], m["index"], m["offset"], m["busy"]) != (
                 250, self.clip, self.clip % 5 * 60, 3 <= self.clip <= 6):
             raise ToolError("Unexpected source window or load")
@@ -207,7 +210,7 @@ class Adaptive(Harness):
             {"role": "user", "content": json.dumps(context, separators=(",", ":")) + "\n" + instructions}]
         payload = dict(model=self.settings.model, messages=messages, format=schema, stream=False,
                        think=False, keep_alive="5m", options=dict(num_ctx=8192, num_thread=4,
-                       num_predict=320, temperature=.2, seed=42+self.state["inferences"]))
+                       num_predict=320, temperature=.2, seed=getattr(self, "seed", 42)+self.state["inferences"]))
         t = time.monotonic()
         async with httpx.AsyncClient(timeout=900, trust_env=False) as client:
             res = await client.post("http://127.0.0.1:11434/api/chat", json=payload)

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess as sp
 import sys
+import tempfile
 import time
 import uuid
 
@@ -26,7 +27,7 @@ def source(offset):
     return ["-threads", "2", "-ss", str(offset), "-i", str(HOME / "source.mp4")]
 
 
-def encode(path, offset, seconds, cfg):
+def encode(path, offset, seconds, cfg, stress="none"):
     cg = group_of(os.getpid())
     limits = settings(cg)
     if (not cg.name.startswith("forkos-encode-") or limits["quota"] != cfg["cpu"] * CORES
@@ -39,6 +40,17 @@ def encode(path, offset, seconds, cfg):
                              "-crf", str(cfg["crf"]), path]
     before = fields(cg / "cpu.stat")
     start = time.monotonic()
+    # A bounded resident working set or synchronous staging cost, private to this scope.
+    resident = bytearray(600 * MIB) if stress == "resident" else b""
+    staged = 0
+    if stress == "io":
+        with tempfile.TemporaryFile(dir=HOME) as tmp:
+            chunk = bytes(MIB)
+            for _ in range(32):
+                staged += tmp.write(chunk)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+    preparation = time.monotonic() - start
     progress = sp.check_output(cmd, timeout=210, text=True)
     elapsed = time.monotonic() - start
     after = fields(cg / "cpu.stat")
@@ -50,7 +62,8 @@ def encode(path, offset, seconds, cfg):
                 cpu_pct=round(100 * cpu_s / (CORES * elapsed), 3), cores=CORES,
                 cpu_seconds=cpu_s, peak_mib=round(int((cg / "memory.peak").read_text()) / MIB, 2),
                 throttled=after.get("nr_throttled", 0) - before.get("nr_throttled", 0),
-                limits=limits, bytes=Path(path).stat().st_size)
+                limits=limits, bytes=Path(path).stat().st_size, stress=stress,
+                resident_bytes=len(resident), staged_bytes=staged, prep_seconds=round(preparation, 5))
 
 
 def quality(path, offset, seconds):
@@ -72,8 +85,10 @@ def validate(cfg):
         raise LinuxError("Configuration outside benchmark limits")
 
 
-def trial(index, cfg, seconds=60):
+def trial(index, cfg, seconds=60, stress="none"):
     validate(cfg)
+    if stress not in ("none", "resident", "io") or (stress != "none" and seconds != 10):
+        raise ValueError("Invalid pressure test")
     if index not in range(10) or seconds not in (10, 60):
         raise ValueError("Invalid segment")
     offset = index % 5 * 60
@@ -84,7 +99,7 @@ def trial(index, cfg, seconds=60):
            "-p", f"CPUWeight={cfg['weight']}", "-p", "MemoryAccounting=yes"]
     if cfg["cpu"]:
         cmd += ["-p", f"CPUQuota={cfg['cpu'] * CORES}%", "-p", "MemoryHigh=1024M"]
-    cmd += ["--", sys.executable, "-B", __file__, "encode", path, str(offset), str(seconds), json.dumps(cfg)]
+    cmd += ["--", sys.executable, "-B", __file__, "encode", path, str(offset), str(seconds), json.dumps(cfg), stress]
     workers = []
     try:
         try:
@@ -156,17 +171,17 @@ class EncodingLab:
         self.generation += 1
         return self.receipt()
 
-    def observe(self, run_id, index, seconds):
+    def observe(self, run_id, index, seconds, stress="none"):
         self.check(run_id)
         if index not in range(10) or seconds not in (10, 60):
             raise LinuxError("Invalid clip.")
         if self.source_identity() != self.identity:
             raise LinuxError("Input video changed. Restart this task.")
         if self.process is None:
-            self.clip = (index, seconds)
-            self.process = sp.Popen([sys.executable, "-B", __file__, str(index), json.dumps(self.cfg), str(seconds)],
+            self.clip = (index, seconds, stress)
+            self.process = sp.Popen([sys.executable, "-B", __file__, str(index), json.dumps(self.cfg), str(seconds), stress],
                                     stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL, start_new_session=True)
-        if self.clip != (index, seconds):
+        if self.clip != (index, seconds, stress):
             raise LinuxError("Wait for the current segment.")
         if self.process.poll() is None:
             return self.receipt()
@@ -203,7 +218,7 @@ class EncodingLab:
 if __name__ == "__main__":
     if sys.argv[1] == "encode":
         try:
-            print(json.dumps(encode(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), json.loads(sys.argv[5]))))
+            print(json.dumps(encode(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), json.loads(sys.argv[5]), *sys.argv[6:])))
         except sp.TimeoutExpired:
             sys.exit(124)
     elif sys.argv[1] == "baseline":
@@ -211,7 +226,7 @@ if __name__ == "__main__":
             print(json.dumps(trial(i, BASE)), flush=True)
     else:
         try:
-            print(json.dumps(trial(int(sys.argv[1]), json.loads(sys.argv[2]), int(sys.argv[3]))))
+            print(json.dumps(trial(int(sys.argv[1]), json.loads(sys.argv[2]), int(sys.argv[3]), *sys.argv[4:])))
         except sp.CalledProcessError as exc:
             sys.exit(124 if exc.returncode == 124 else 1)
         except sp.TimeoutExpired as exc:

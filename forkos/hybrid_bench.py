@@ -1,0 +1,82 @@
+"""Run matched FFmpeg experiments on one Linux host using separate MCP sessions."""
+import argparse
+import asyncio
+import json
+import os
+from pathlib import Path
+import time
+
+from classic_feedback import Cold, Warm
+from .adaptive import Adaptive, Phase, MCPConnection, TaskLog
+from .adaptive_audit import audit, check, misses
+from .adaptive_stream import Stream, experience
+from .hybrid import Hybrid, HybridStream
+
+
+ARMS = {"classic": (Cold, Warm), "assisted": (Adaptive, Stream), "hybrid": (Hybrid, HybridStream)}
+
+
+def save(path, data):
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf8")
+
+
+async def run_one(folder, policy, schedule, model, seed, previous=None):
+    folder.mkdir(parents=True, exist_ok=False)
+    db = folder / "session.sqlite3"
+    cold, warm = ARMS[policy]
+    async with MCPConnection.open(db, guest_local=True) as conn:
+        if previous is None:
+            save(folder / "schedule.json", [p.model_dump() for p in schedule])
+            session = cold(conn, TaskLog(db), model if policy != "classic" else "bisection",
+                           schedule, folder)
+        else:
+            session = warm(conn, TaskLog(db), folder, *experience(previous), "adaptive")
+        session.seed = seed
+        await session.start()
+        await session.task
+        state = session.state
+        state.update(elapsed=round(time.monotonic()-session.t0, 2), arm=policy, seed=seed)
+        # Export benchmark data only. No SQLite state, environment or arbitrary host logs.
+        save(folder / "agent.json", {k:state[k] for k in (
+            "id model platform input_hash active status inferences calls tokens windows elapsed phases "
+            "segments jobs parent arm seed").split() if k in state})
+        check(state["status"] in ("completed", "needs_review") and
+              len(state["segments"]) == sum(p.checks for p in session.schedule), state["summary"])
+        check(all(misses(r["sample"], r["goal"]) == r["failed"] for r in state["segments"]), "score")
+        if policy == "classic":
+            check(state["inferences"] == 0, "Unexpected inference")
+        print("FINISHED", folder, state["summary"], state["elapsed"], state["inferences"], flush=True)
+        if previous is None:
+            audit(folder)
+
+
+async def run_group(schedule, folder, repeat, model, replay, arms):
+    check(1 <= len(schedule) <= 8, "invalid schedule")
+    order = list(arms)
+    if repeat % 6 >= 3:
+        order.reverse()
+    n = repeat % len(order)
+    order = order[n:] + order[:n]
+    seed = 42 + 101 * repeat
+    folder.mkdir(parents=True, exist_ok=False)
+    save(folder / "design.json", dict(order=order, seed=seed, replay=replay, repeat=repeat, model=model,
+                                      phases=[p.model_dump() for p in schedule]))
+    for arm in order:
+        await run_one(folder / arm, arm, schedule, model, seed)
+    if replay:
+        for arm in reversed(order):
+            await run_one(folder / (arm + "-stream"), arm, schedule, model, seed, folder / arm)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("schedule", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--repeat", type=int, default=0)
+    parser.add_argument("--model", default="qwen3:14b")
+    parser.add_argument("--replay", action="store_true")
+    parser.add_argument("--arms", nargs="+", choices=list(ARMS), default=list(ARMS))
+    args = parser.parse_args()
+    os.environ.pop("OPENAI_API_KEY", None)
+    recipe = [Phase.model_validate(p) for p in json.loads(args.schedule.read_text())]
+    asyncio.run(run_group(recipe, args.output, args.repeat, args.model, args.replay, args.arms))

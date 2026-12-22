@@ -1,0 +1,82 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from forkos.adaptive import Phase, Search
+from forkos.adaptive_audit import audit
+from forkos.hybrid import Hybrid, route
+from forkos.task_log import TaskLog
+from test_adaptive import FakeTools, hypothesis, GOAL, row
+
+
+def test_gate_uses_measured_progress_and_discards_rollback():
+    initial = row(20, 1800)
+    better = row(22, 1050)
+    worse = row(22, 1799)
+    for sample in (initial, better, worse):
+        sample.update(failed=['bytes_above_max'])
+        sample['sample']['cores'] = 4
+    assert route([initial, better, initial], GOAL)[0] == 'bisection'
+    assert route([initial, worse, initial], GOAL)[0] == 'no_progress'
+    assert route([initial, better, initial], dict(GOAL, max_bytes=600))[0] == 'bisection'
+    worse['config']['crf'] = 24
+    assert route([initial, worse], GOAL)[0] == 'interval_exhausted'
+
+
+@pytest.mark.parametrize('offline', [True, False])
+def test_handoff_and_rollback_are_bounded(tmp_path, offline):
+    class Slow(FakeTools):
+        async def call(self, tool, **args):
+            result = await super().call(tool, **args)
+            if result.get('sample'):
+                result["sample"]["fps"] = 15 if self.cfg["preset"] == "medium" else 45
+            return result
+
+    tools = Slow()
+    p = Phase(index=0, checks=2, min_bytes=10, max_bytes=1300000, min_ssim=.95, min_fps=30)
+    session = Hybrid(tools, TaskLog(tmp_path/'session.db'), 'test', [p], tmp_path)
+    calls = []
+
+    async def model(kind, instructions, context):
+        calls.append(kind)
+        if offline:
+            raise httpx.ConnectError("offline")
+        if kind == Search:
+            return Search(query="preset", observe="measurements")
+        return hypothesis(preset="veryfast")
+
+    session.infer = model
+
+    async def run():
+        await session.start()
+        await session.task
+
+    asyncio.run(run())
+    events = [json.loads(x) for x in (tmp_path/"trace.jsonl").read_text().splitlines()]
+    assert session.state["status"] == "completed"
+    assert session.state["calls"] == 1 and tools.done
+    assert sum(x['kind'] == 'intervention' for x in events) == 1
+    assert len(calls) == (1 if offline else 2)
+    assert session.state["phases"][0]["source"] == ("bisection" if offline else "model")
+    assert session.state['config']['preset'] == ('fast' if offline else 'veryfast')
+
+
+def test_routine_change_needs_no_inference(tmp_path):
+    tools = FakeTools()
+    p = Phase(index=0, checks=2, min_bytes=900000, max_bytes=1100000, min_ssim=.99)
+    session = Hybrid(tools, TaskLog(tmp_path/'session.db'), 'test', [p], tmp_path)
+
+    async def forbidden(*args):
+        pytest.fail('unexpected planner call')
+
+    async def run():
+        session.infer = forbidden
+        await session.start()
+        await session.task
+
+    asyncio.run(run())
+    (tmp_path/'agent.json').write_text(json.dumps(dict(session.state, elapsed=1)))
+    (tmp_path/'schedule.json').write_text(json.dumps([p.model_dump()]))
+    assert audit(tmp_path)['passed'] == 2

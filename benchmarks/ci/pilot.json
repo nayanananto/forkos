@@ -1,0 +1,6 @@
+[
+  {"index": 0, "checks": 2, "min_fps": 24, "max_cpu": 60, "min_ssim": 0.9968, "min_bytes": 3700000, "max_bytes": 5100000},
+  {"index": 5, "checks": 2, "min_fps": 48, "max_cpu": 55, "min_ssim": 0.993, "min_bytes": 2000000, "max_bytes": 3600000, "stress": "resident"},
+  {"index": 3, "checks": 2, "min_fps": 22, "max_cpu": 55, "min_ssim": 0.994, "min_bytes": 3000000, "max_bytes": 4900000, "stress": "io"},
+  {"index": 0, "checks": 2, "min_fps": 24, "max_cpu": 60, "min_ssim": 0.9968, "min_bytes": 3700000, "max_bytes": 5100000}
+]

@@ -34,9 +34,10 @@ def make_server(runtime):
         return linux("encode_start", run_id=run_id, max_cpu=max_cpu)
 
     @server.tool()
-    def observe_encoding(run_id: str, index: int, seconds: int) -> dict:
+    def observe_encoding(run_id: str, index: int, seconds: int,
+                         stress: Literal["none", "resident", "io"] = "none") -> dict:
         """Start or poll one clip and measure CPU, RAM, speed and SSIM."""
-        return linux("encode_observe", run_id=run_id, index=index, seconds=seconds)
+        return linux("encode_observe", run_id=run_id, index=index, seconds=seconds, stress=stress)
 
     @server.tool()
     def configure_encoding(run_id: str, preset: Literal["medium", "fast", "faster", "veryfast", "superfast", "ultrafast"],

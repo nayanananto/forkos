@@ -72,6 +72,10 @@ def audit(folder):
             m = saved["sample"]
             c = saved["config"]
             idx = recipe["index"]
+            stress = recipe.get("stress", "none")
+            check(m.get("stress", "none") == stress and
+                  m.get("resident_bytes", 0) == (600 << 20 if stress == "resident" else 0) and
+                  m.get("staged_bytes", 0) == (32 << 20 if stress == "io" else 0), "pressure mismatch")
             check(saved["goal"] == g and c == r["config"] == p["config"], "config drift")
             check(saved["failed"] == r["failed"] and all(r[k] == m[k] for k in
                   ("scope", "bytes", "ssim", "fps", "cpu", "peak_mib")), "trace mismatch")

@@ -37,6 +37,7 @@ jobs:
           python -m pip install -q -r requirements.txt -r requirements-dev.txt
           python -m pip install --no-deps -q imageio-ffmpeg==0.6.0 --target "$HOME/.local/share/forkos-ffmpeg/vendor"
           pip freeze >results/versions.txt
+          python -m pytest -q tests/test_encoding.py tests/test_adaptive.py tests/test_hybrid.py
           python -m benchmarks.ci.fixture
       - name: Test local inference and real encode scopes
         run: bash benchmarks/ci/integration.sh
