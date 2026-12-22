@@ -80,3 +80,38 @@ def test_routine_change_needs_no_inference(tmp_path):
     (tmp_path/'agent.json').write_text(json.dumps(dict(session.state, elapsed=1)))
     (tmp_path/'schedule.json').write_text(json.dumps([p.model_dump()]))
     assert audit(tmp_path)['passed'] == 2
+
+
+def test_complete_comparison_and_tamper_check(tmp_path, monkeypatch):
+    from contextlib import asynccontextmanager
+    from forkos.hybrid_bench import run_group, MCPConnection, Adaptive
+    from forkos.hybrid_audit import verify_group
+
+    sessions = []
+
+    @asynccontextmanager
+    async def connect(*args, **kwargs):
+        tool = FakeTools()
+        tool.i = len(sessions) * 100
+        sessions.append(tool)
+        yield tool
+
+    async def model(self, kind, instructions, context):
+        if kind == Search:
+            return Search(query="encoder", observe="measurements")
+        return hypothesis(crf=20)
+
+    monkeypatch.setattr(MCPConnection, 'open', connect)
+    monkeypatch.setattr(Adaptive, 'infer', model)
+    p = Phase(index=0, checks=2, min_bytes=900000, max_bytes=1100000, min_ssim=.99)
+    folder = tmp_path / "run"
+    asyncio.run(run_group([p], folder, 3, "test", True, ["classic", "assisted", "hybrid"]))
+    report = verify_group(folder)
+    assert len(report) == 6 and all(r['passed'] == 2 for r in report)
+    assert all(t.done for t in sessions)
+    path = folder/'hybrid-stream'/'agent.json'
+    raw = json.loads(path.read_text())
+    raw['segments'][1]['sample']['limits']['quota'] = 0
+    path.write_text(json.dumps(raw))
+    with pytest.raises(ValueError, match='readback'):
+        verify_group(folder)

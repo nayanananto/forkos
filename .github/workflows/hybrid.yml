@@ -9,6 +9,11 @@ permissions:
   contents: read
 jobs:
   integration:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        repeat: [0, 1]
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     env:
@@ -16,6 +21,7 @@ jobs:
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_NUM_PARALLEL: 1
       OLLAMA_NO_CLOUD: 1
+      REPEAT: ${{ matrix.repeat }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,16 +45,34 @@ jobs:
           pip freeze >results/versions.txt
           python -m pytest -q tests/test_encoding.py tests/test_adaptive.py tests/test_hybrid.py
           python -m benchmarks.ci.fixture
-      - name: Test local inference and real encode scopes
+      - name: Load pinned local Qwen
         run: bash benchmarks/ci/integration.sh
+      - name: Matched tuning and reordered job stream
+        run: |
+          python -m forkos.hybrid_bench benchmarks/ci/pilot.json results/switch --repeat "$REPEAT" --replay
+          python -m forkos.hybrid_audit results/switch
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: forkos-integration
+          name: forkos-switch-${{ matrix.repeat }}
           path: |
-            results/**/*.json
-            results/**/*.jsonl
+            results/switch/**/*.json
+            results/switch/**/*.jsonl
+            results/*.json
             results/*.txt
-            results/*.md
-          retention-days: 5
+          retention-days: 7
+      - name: New inputs, impossible request and recovery
+        run: |
+          python -m forkos.hybrid_bench benchmarks/ci/recovery.json results/recovery --repeat "$REPEAT"
+          python -m forkos.hybrid_audit results/recovery
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: forkos-recovery-${{ matrix.repeat }}
+          path: |
+            results/recovery/**/*.json
+            results/recovery/**/*.jsonl
+            results/*.json
+            results/*.txt
+          retention-days: 7
           if-no-files-found: warn

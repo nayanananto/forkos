@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import time
+import sys
 
 from classic_feedback import Cold, Warm
 from .adaptive import Adaptive, Phase, MCPConnection, TaskLog
@@ -30,7 +31,7 @@ async def run_one(folder, policy, schedule, model, seed, previous=None):
             session = cold(conn, TaskLog(db), model if policy != "classic" else "bisection",
                            schedule, folder)
         else:
-            session = warm(conn, TaskLog(db), folder, *experience(previous), "adaptive")
+            session = warm(conn, TaskLog(db), folder, *experience(previous, allow_empty=True), "adaptive")
         session.seed = seed
         await session.start()
         await session.task
@@ -66,6 +67,8 @@ async def run_group(schedule, folder, repeat, model, replay, arms):
     if replay:
         for arm in reversed(order):
             await run_one(folder / (arm + "-stream"), arm, schedule, model, seed, folder / arm)
+    from .hybrid_audit import verify_group
+    save(folder / "summary.json", verify_group(folder))
 
 
 if __name__ == "__main__":
@@ -77,6 +80,10 @@ if __name__ == "__main__":
     parser.add_argument("--replay", action="store_true")
     parser.add_argument("--arms", nargs="+", choices=list(ARMS), default=list(ARMS))
     args = parser.parse_args()
+    if not sys.platform.startswith("linux"):
+        parser.error("Run on a Linux host with a delegated user cgroup and staged FFmpeg fixture.")
+    if len(set(args.arms)) != len(args.arms) or args.repeat < 0:
+        parser.error("Use distinct arms and a non-negative repeat index.")
     os.environ.pop("OPENAI_API_KEY", None)
     recipe = [Phase.model_validate(p) for p in json.loads(args.schedule.read_text())]
     asyncio.run(run_group(recipe, args.output, args.repeat, args.model, args.replay, args.arms))

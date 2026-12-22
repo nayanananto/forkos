@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 import subprocess
 from forkos.encode_worker import FF, HOME, BASE, trial
-from forkos.adaptive import Phase
 
 
 def stage():
@@ -34,6 +33,3 @@ if __name__ == '__main__':
             print('calibration',row,flush=True)
             samples.append(row)
     Path('results/calibration.json').write_text(json.dumps(samples))
-    pilot = Phase(index=0,checks=2,min_bytes=1,max_bytes=20000000,min_fps=18,
-                  min_ssim=.95,max_cpu=50)
-    Path('results/pilot.json').write_text(json.dumps([pilot.model_dump()]))

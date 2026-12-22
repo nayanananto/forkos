@@ -38,7 +38,7 @@ def interleave(schedule):
         yield jobs[last]
 
 
-def experience(folder):
+def experience(folder, *, allow_empty=False):
     """Accept only verified, clean results. Keep the workload and machine identity with them."""
     audit(folder)
     state = json.loads((folder / "agent.json").read_text(encoding="utf8"))
@@ -52,7 +52,7 @@ def experience(folder):
                 continue
             EncodingProposal(**c, reason="Revalidate a recorded profile")
             profiles[contract(p)] = controls(c)
-    check(bool(profiles), "Need at least one verified capped profile to freeze")
+    check(allow_empty or bool(profiles), "Need at least one verified capped profile to freeze")
     return state, list(interleave(schedule)), profiles
 
 
@@ -61,7 +61,8 @@ class Stream(Adaptive):
         super().__init__(connection, journal, history["model"], stream, folder)
         self.identity = (history["input_hash"], history["platform"])
         self.profiles = dict(profiles)
-        self.frozen = next(iter(profiles.values()))
+        self.frozen = next(iter(profiles.values()), None)
+        check(policy != "fixed" or self.frozen is not None, "No verified profile to freeze")
         self.policy = policy
         self.state.update(parent=history["id"], policy=policy, jobs=[])
 

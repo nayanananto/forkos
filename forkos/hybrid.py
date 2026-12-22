@@ -57,7 +57,8 @@ class Selective:
             if (reason != "bisection" and source != "feedback"
                     and getattr(self, "last_intervention", None) != self.phase):
                 self.last_intervention = self.phase
-                self.log_event("intervention", trigger=reason, attempt=s["attempt"] + 1)
+                self.log_event("intervention", trigger=reason, attempt=s["attempt"] + 1,
+                               classical_alternative=candidate)
                 try:
                     return await asyncio.wait_for(super().plan(False), timeout=360)
                 except (ValueError, httpx.HTTPError, asyncio.TimeoutError, ToolError, KeyError) as exc:
