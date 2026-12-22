@@ -79,6 +79,7 @@ if __name__ == "__main__":
     parser.add_argument("--repeat", type=int, default=0)
     parser.add_argument("--model", default="qwen3:14b")
     parser.add_argument("--replay", action="store_true")
+    parser.add_argument("--max-crf", type=int, choices=(24,30))
     parser.add_argument("--arms", nargs="+", choices=list(ARMS), default=list(ARMS))
     args = parser.parse_args()
     if not sys.platform.startswith("linux"):
@@ -87,4 +88,6 @@ if __name__ == "__main__":
         parser.error("Use distinct arms and a non-negative repeat index.")
     os.environ.pop("OPENAI_API_KEY", None)
     recipe = [Phase.model_validate(p) for p in json.loads(args.schedule.read_text())]
+    if args.max_crf is not None:
+        recipe = [p.model_copy(update={"max_crf":args.max_crf}) for p in recipe]
     asyncio.run(run_group(recipe, args.output, args.repeat, args.model, args.replay, args.arms))

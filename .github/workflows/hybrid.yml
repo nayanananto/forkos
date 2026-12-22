@@ -1,4 +1,4 @@
-name: ForkOS adaptive integration
+name: ForkOS adaptive integration with extended CRF
 on:
   push:
     branches: [experiment/hybrid-ci]

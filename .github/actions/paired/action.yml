@@ -12,7 +12,7 @@ runs:
       env:
         REPEAT: ${{ inputs.repeat }}
       run: |
-        python -m forkos.hybrid_bench benchmarks/ci/pilot.json "results/round-$REPEAT/switch" --repeat "$REPEAT" --replay
+        python -m forkos.hybrid_bench benchmarks/ci/pilot.json "results/round-$REPEAT/switch" --repeat "$REPEAT" --replay --max-crf 30
         python -m forkos.hybrid_audit "results/round-$REPEAT/switch"
     - uses: actions/upload-artifact@v4
       if: always()
@@ -29,7 +29,7 @@ runs:
       env:
         REPEAT: ${{ inputs.repeat }}
       run: |
-        python -m forkos.hybrid_bench benchmarks/ci/recovery.json "results/round-$REPEAT/recovery" --repeat "$REPEAT"
+        python -m forkos.hybrid_bench benchmarks/ci/recovery.json "results/round-$REPEAT/recovery" --repeat "$REPEAT" --max-crf 30
         python -m forkos.hybrid_audit "results/round-$REPEAT/recovery"
     - uses: actions/upload-artifact@v4
       if: always()

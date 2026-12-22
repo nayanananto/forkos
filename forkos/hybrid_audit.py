@@ -64,6 +64,7 @@ def verify_group(folder):
                 scopes.add(e["scope"])
                 ref = rows if replay else s["phases"]
                 g = ref[e["phase"] - 1]["goal"]
+                check(18 <= e["config"]["crf"] <= g.get("max_crf",24), "CRF range")
                 check(misses(e, g) == e["failed"], "incorrect measurement")
                 if "stress" in e:
                     stress = g.get("stress","none")

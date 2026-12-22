@@ -137,3 +137,35 @@ def test_preset_bracket_avoids_already_oversized_extreme():
     large["sample"].update(cores=4, fps=50)
     result = coordinated([slow,large,slow], GOAL)
     assert result["preset"] in ("fast","faster","veryfast")
+
+
+def test_extended_crf_requires_an_explicit_benchmark_session():
+    from forkos.encode_worker import validate, LinuxError
+    from forkos.adaptive import domains
+    from forkos.performance_agent import EncodingProposal
+    config = dict(preset="fast", cpu=50, threads=2, crf=27, weight=100)
+    with pytest.raises(LinuxError):
+        validate(config)
+    validate(config, 30)
+    with pytest.raises(LinuxError):
+        validate(dict(config, crf=31), 30)
+    with pytest.raises(ValueError):
+        EncodingProposal(**config, reason="outside console controls")
+    assert max(domains(GOAL)["crf"]) == 24
+    assert max(domains(dict(GOAL, max_crf=30))["crf"]) == 30
+
+
+def test_single_axis_size_correction_respects_limits():
+    from forkos.hybrid import size_correction
+    from forkos.adaptive import signature
+    r = row(24, 1350)
+    r["sample"]["ssim"] = .996
+    r["failed"] = ["bytes_above_max"]
+    assert size_correction(r, GOAL, set()) is None
+    g = dict(GOAL, max_crf=30)
+    cfg = size_correction(r, g, set())
+    assert 24 < cfg["crf"] <= 30
+    assert dict(cfg, crf=24) == r["config"]
+    assert size_correction(r, g, {signature(cfg)}) is None
+    r["failed"].append("quality")
+    assert size_correction(r, g, set()) is None

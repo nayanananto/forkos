@@ -43,6 +43,24 @@ def route(rows, goal):
 PRESETS = ("medium", "fast", "faster", "veryfast", "superfast", "ultrafast")
 
 
+def size_correction(last, goal, seen):
+    """Keep the measured speed gain when only excess bytes remain.
+
+    Leave a margin inside the band. Do not extrapolate outside the allowed
+    range or spend another slot on an already measured configuration.
+    """
+    m, c = last["sample"], last["config"]
+    if (set(last["failed"]) != {"bytes_above_max"} or m["ssim"] <= goal["min_ssim"]
+            or not c["cpu"] or not c["threads"]):
+        return None
+    target = max(goal["min_bytes"], .94 * goal["max_bytes"])
+    step = max(1, ceil(6 * log2(m["bytes"] / target)))
+    if c["crf"] + step > goal.get("max_crf", 24):
+        return None
+    cfg = dict(c, crf=c["crf"]+step, cpu=min(c["cpu"], goal["max_cpu"]))
+    return None if signature(cfg) in seen else cfg
+
+
 def coordinated(rows, goal):
     """Combine speed, memory and size corrections instead of serializing them.
 
@@ -89,7 +107,8 @@ def coordinated(rows, goal):
         delta = distance if ratio > 1 else -distance
         if "quality" in failed and delta <= 0:
             delta = min(-1, delta)
-        crf = min(24, max(18, c["crf"] + delta))
+        max_crf = goal.get("max_crf", 24)
+        crf = min(max_crf, max(18, c["crf"] + delta))
         if step == 0 and delta == 0:
             continue
         indices = [pos+step, pos+step+1, pos+step-1] if step else [pos]
@@ -98,7 +117,7 @@ def coordinated(rows, goal):
         for i in indices:
             preset = PRESETS[min(len(PRESETS)-1, i)]
             candidate = dict(c, threads=threads, cpu=cap, preset=preset, crf=crf)
-            if i in slow and crf < 24 and "quality" not in failed and m["ssim"] > goal["min_ssim"]:
+            if i in slow and crf < max_crf and "quality" not in failed and m["ssim"] > goal["min_ssim"]:
                 candidate["crf"] += 1
             if signature(candidate) not in seen:
                 return candidate
@@ -122,11 +141,14 @@ class Selective:
             entry = self.observed[0]["config"]
             last = next((r for r in reversed(self.observed) if r["config"] != entry), self.observed[-1])
             failed = set(last["failed"])
-            if "memory" in failed or "fps" in failed or reason == "no_progress":
+            compression = size_correction(last, goal, seen)
+            if compression:
+                candidate, source, reason = compression, "size_correction", "bisection"
+            elif "memory" in failed or "fps" in failed or reason == "no_progress":
                 joint = coordinated(self.observed, goal)
                 if joint:
                     candidate, source = joint, "coordinated"
-            if self.rule is not None and source != "coordinated":
+            if self.rule is not None and source == "bisection":
                 next_point = refine(self.rule, goal, self.observed, seen.union(self.rejected))
                 # A hypothesis about file size must agree with the encoder's
                 # direction before we use it for more than the initial trial.

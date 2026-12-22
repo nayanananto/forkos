@@ -78,15 +78,17 @@ def quality(path, offset, seconds):
     return float(re.findall(r"All:([0-9.]+)", log)[-1])
 
 
-def validate(cfg):
+def validate(cfg, max_crf=24):
+    if max_crf not in (24, 30):
+        raise LinuxError("Invalid CRF ceiling")
     if cfg != BASE and not (cfg["preset"] in ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium")
-                            and cfg["threads"] in range(1, 7) and cfg["crf"] in range(18, 25)
+                            and cfg["threads"] in range(1, 7) and cfg["crf"] in range(18, max_crf+1)
                             and cfg["cpu"] in range(30, 61) and cfg["weight"] in (100, 200, 300)):
         raise LinuxError("Configuration outside benchmark limits")
 
 
-def trial(index, cfg, seconds=60, stress="none"):
-    validate(cfg)
+def trial(index, cfg, seconds=60, stress="none", max_crf=24):
+    validate(cfg, int(max_crf))
     if stress not in ("none", "resident", "io") or (stress != "none" and seconds != 10):
         raise ValueError("Invalid pressure test")
     if index not in range(10) or seconds not in (10, 60):
@@ -138,7 +140,9 @@ class EncodingLab:
         st = self.source.stat()
         return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
-    def start(self, run_id, max_cpu):
+    def start(self, run_id, max_cpu, max_crf=24):
+        if max_crf not in (24, 30):
+            raise LinuxError("Invalid CRF ceiling")
         if self.owner or not run_id or max_cpu not in range(30, 61):
             raise LinuxError("Invalid or concurrent encoding request.")
         self.source = HOME / "source.mp4"
@@ -151,6 +155,7 @@ class EncodingLab:
                 digest.update(chunk)
         self.digest = digest.hexdigest()
         self.owner, self.limit = run_id, max_cpu
+        self.max_crf = max_crf
         self.generation, self.window, self.cfg = 1, 0, BASE.copy()
         return self.receipt()
 
@@ -164,7 +169,7 @@ class EncodingLab:
 
     def configure(self, run_id, **cfg):
         self.check(run_id)
-        validate(cfg)
+        validate(cfg, self.max_crf)
         if self.process or cfg["cpu"] > self.limit:
             raise LinuxError("Wait for the current window and use a quota within the requested limit.")
         self.cfg, self.window = cfg, 0
@@ -179,7 +184,8 @@ class EncodingLab:
             raise LinuxError("Input video changed. Restart this task.")
         if self.process is None:
             self.clip = (index, seconds, stress)
-            self.process = sp.Popen([sys.executable, "-B", __file__, str(index), json.dumps(self.cfg), str(seconds), stress],
+            self.process = sp.Popen([sys.executable, "-B", __file__, str(index), json.dumps(self.cfg),
+                                     str(seconds), stress, str(self.max_crf)],
                                     stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL, start_new_session=True)
         if self.clip != (index, seconds, stress):
             raise LinuxError("Wait for the current segment.")

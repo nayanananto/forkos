@@ -207,6 +207,8 @@ class Harness:
         if self.encoding:
             tool, title = "start_encoding", "FFmpeg source opened"
             args = dict(max_cpu=self.request.max_cpu)
+            if getattr(self, "max_crf", 24) != 24:
+                args["max_crf"] = self.max_crf
         elif self.linux:
             tool, title = "start_linux_lab", "Linux workload attached"
             args = dict(target=self.request.target, max_cpu=self.request.max_cpu, max_mib=self.request.max_mib)
@@ -428,7 +430,7 @@ class Harness:
         if self.encoding:
             s["context"].update(workload="encoding", task="Encode 1080p H.264 within all four limits.",
                                 allowed=dict(preset=["medium", "fast", "faster", "veryfast", "superfast", "ultrafast"],
-                                             threads_range=[1,6], crf_range=[18,24], cpu_range=[30,self.request.max_cpu],
+                                             threads_range=[1,6], crf_range=[18,getattr(self,"max_crf",24)], cpu_range=[30,self.request.max_cpu],
                                              weight=[100,200,300]), last_other_load=None)
         if self.game:
             s["context"].update(workload="game", task="Maintain FPS, process CPU and RAM during Godot TPS.",

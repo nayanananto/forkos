@@ -8,11 +8,10 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from .adaptive import Adaptive, Phase, controls
+from .adaptive import Adaptive, Phase, controls, EncodingProposal
 from .adaptive_audit import audit, check, misses
 from .agent import MCPConnection
 from .harness import ToolError
-from .performance_agent import EncodingProposal
 from .task_log import TaskLog
 
 
@@ -51,6 +50,7 @@ def experience(folder, *, allow_empty=False):
             if not c["cpu"] or c["cpu"] > p.max_cpu:
                 continue
             EncodingProposal(**c, reason="Revalidate a recorded profile")
+            check(c["crf"] <= p.max_crf, "Profile outside CRF range")
             profiles[contract(p)] = controls(c)
     check(allow_empty or bool(profiles), "Need at least one verified capped profile to freeze")
     return state, list(interleave(schedule)), profiles

@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .agent import MCPConnection
 from .harness import EncodingRequest, Harness, ToolError
-from .performance_agent import EncodingProposal
+from .performance_agent import EncodingProposal as ConsoleProposal
 from .task_log import TaskLog
 
 
@@ -28,6 +28,7 @@ class Phase(BaseModel):
     min_fps: int = Field(default=25, ge=5, le=90)
     max_cpu: int = Field(default=60, ge=30, le=60)
     stress: Literal["none", "resident", "io"] = "none"
+    max_crf: Literal[24, 30] = 24
 
     @model_validator(mode="after")
     def bounds(self):
@@ -40,6 +41,12 @@ class Search(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     query: str = Field(min_length=1, max_length=80)
     observe: Literal["host", "pressure", "limits", "measurements"]
+
+
+class EncodingProposal(ConsoleProposal):
+    # The benchmark can explicitly opt into a wider range. The web console
+    # keeps its original bound, and the MCP session checks its own ceiling.
+    crf: int = Field(ge=18, le=30)
 
 
 class Experiment(EncodingProposal):
@@ -63,7 +70,7 @@ def signature(d):
 
 
 def domains(goal):
-    return {"crf": list(range(18, 25)), "threads": list(range(1, 7)),
+    return {"crf": list(range(18, goal.get("max_crf",24) + 1)), "threads": list(range(1, 7)),
             "cpu": list(range(30, goal["max_cpu"] + 1)), "weight": [100, 200, 300]}
 
 
@@ -156,6 +163,10 @@ class Adaptive(Harness):
                                   web=False, max_trials=3)
         super().__init__(connection, journal, settings, request)
         self.schedule, self.folder = schedule, folder
+        limits = {p.max_crf for p in schedule}
+        if len(limits) != 1:
+            raise ValueError("One CRF ceiling is required per session")
+        self.max_crf = limits.pop()
         self.t0 = time.monotonic()
         self.observed, self.cache = [], {}
         self.state.update(segments=[], phases=[], inferences=0)
@@ -230,6 +241,8 @@ class Adaptive(Harness):
                        answer=raw, tokens=tokens, seconds=round(time.monotonic()-t, 2))
         result = response_type.model_validate_json(raw)
         if response_type is Experiment:
+            if result.crf > self.max_crf:
+                raise ValueError("Outside the current CRF ceiling")
             if result.cpu > self.state["goal"]["max_cpu"]:
                 raise ValueError("Outside the current CPU ceiling")
             if focus and (result.metric not in focus or

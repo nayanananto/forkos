@@ -41,6 +41,8 @@ The fixture refuses to replace an existing source video. Use fresh output paths.
 
 ## Measurement
 
+The follow-up uses `--max-crf 30` for every arm and both schedules. Omitting this flag keeps the 24 ceiling. The console still enforces 24. In the follow-up, coordinated and hybrid control also retain a measured configuration when file size alone is too high and estimate a CRF correction toward 94% of the upper size bound, clamped to the lower size bound. They try this only with quality headroom, a legal untested setting and a previously capped encoder. This follow-up changes both the search space and the correction rule. Treat it as a separate experiment. All delivery limits and trial budgets remain unchanged.
+
 Each clip has 250 1080p frames. The speed target is encode throughput, including staging overhead. Each score must simultaneously meet the minimum FPS and SSIM, size interval, CPU cap as a percentage of all cores, and 1,024 MiB peak memory. The configured CPU quota and memory.high are read back from Linux. The latter is a soft limit, so a measured excess fails the score even when Linux lets the encode finish.
 
 The switch suite alternates file delivery requirements, then returns to the original request. The two size bands for the same frames are disjoint. The recovery suite introduces different frame blocks, gives an impossible one-byte output request and then a normal job. It checks failure handling, not mathematical proofs of infeasibility. Two extra CPU workers run on busy clips. The resident profile holds an extra 600 MiB in the measured scope. The I/O profile writes 32 MiB with synchronous flushes to a temporary file before encoding. These are bounded tests, not host-wide memory exhaustion or guaranteed disk saturation.

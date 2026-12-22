@@ -29,9 +29,9 @@ def make_server(runtime):
             return {"ok": False, "error": str(error)}
 
     @server.tool()
-    def start_encoding(run_id: str, max_cpu: int) -> dict:
+    def start_encoding(run_id: str, max_cpu: int, max_crf: int = 24) -> dict:
         """Start a video benchmark against the fixed local source."""
-        return linux("encode_start", run_id=run_id, max_cpu=max_cpu)
+        return linux("encode_start", run_id=run_id, max_cpu=max_cpu, max_crf=max_crf)
 
     @server.tool()
     def observe_encoding(run_id: str, index: int, seconds: int,
