@@ -2,7 +2,7 @@ name: Live policy handoff
 on:
   push:
     branches: [feature/live-priorities]
-    paths: ['benchmarks/live_pair.py', '.github/workflows/live.yml', 'forkos/director/**', 'benchmarks/live_canary.py', 'benchmarks/live_light.py', 'requirements-live.txt', 'web/control.*', 'tests/test_director.py']
+    paths: ['benchmarks/export_demo.py', 'web/recording.js', 'web/recorded.html', 'benchmarks/live_pair.py', '.github/workflows/live.yml', 'forkos/director/**', 'benchmarks/live_canary.py', 'benchmarks/live_light.py', 'requirements-live.txt', 'web/control.*', 'tests/test_director.py']
 permissions:
   contents: read
 jobs:
@@ -30,7 +30,7 @@ jobs:
       matrix:
         replicate: [1, 2, 3]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       PYTHONUNBUFFERED: "1"
       OLLAMA_HOST: 127.0.0.1:11434
@@ -54,11 +54,10 @@ jobs:
         run: python -m pytest -q tests/test_director.py
       - name: Load Qwen on this runner
         run: |
-          sed -e 's/qwen3:14b/qwen2.5:3b/g' -e 's/bdbd181c33f2ed1b31c972991882db3cf4d192569092138a7d29e973cd9debe8/357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b/g' benchmarks/ci/integration.sh > "$RUNNER_TEMP/live-model.sh"
-          bash "$RUNNER_TEMP/live-model.sh"
+          bash benchmarks/ci/integration.sh
       - name: Run dashboard and real Linux services
         run: |
-          python -m forkos.director --logs results >results/server.txt 2>&1 &
+          python -m forkos.director --model qwen3:14b --logs results >results/server.txt 2>&1 &
           server=$!
           trap 'kill "$server" || true; wait "$server" || true' EXIT
           python -m benchmarks.live_canary --browser

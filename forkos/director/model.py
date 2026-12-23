@@ -23,11 +23,59 @@ class LocalModel:
     def __init__(self, name="qwen2.5:3b"):
         self.name = name
 
-    async def complete(self, system, context, schema):
-        if sys.platform == "win32" and psutil.virtual_memory().available < {
+    def cold_minimum(self):
+        if sys.platform != "win32":
+            return 0
+        return {
             "qwen2.5:3b": 2_600_000_000,
+            "qwen3:14b": 10_500_000_000,
             "qwen2.5:0.5b": 1_050_000_000,
-        }.get(self.name, 0):
+        }.get(self.name, 0)
+
+    async def availability(self):
+        """Read-only probe. Do not load a model merely to render a page."""
+        try:
+            async with httpx.AsyncClient(trust_env=False, timeout=2) as client:
+
+                def installed(response):
+                    return any(
+                        m.get("name") == self.name
+                        for m in response.raise_for_status().json()["models"]
+                    )
+
+                if not installed(await client.get("http://127.0.0.1:11434/api/tags")):
+                    return {
+                        "ready": False,
+                        "code": "missing",
+                        "message": self.name
+                        + " is missing in Ollama. Traditional feedback is available.",
+                    }
+                loaded = installed(await client.get("http://127.0.0.1:11434/api/ps"))
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+            return {
+                "ready": False,
+                "code": "offline",
+                "message": "Ollama is offline. Traditional feedback is available.",
+            }
+        if not loaded and psutil.virtual_memory().available < self.cold_minimum():
+            return {
+                "ready": False,
+                "code": "memory",
+                "message": f"Low RAM. A cold model start needs {self.cold_minimum() / 1e9:g} GB available. Feedback stays on.",
+            }
+        return {
+            "ready": True,
+            "code": "loaded" if loaded else "installed",
+            "message": self.name
+            + (
+                " loaded locally."
+                if loaded
+                else " installed. Loads on the first review or language request."
+            ),
+        }
+
+    async def complete(self, system, context, schema):
+        if psutil.virtual_memory().available < self.cold_minimum():
             # Do not page out the supervised services for a cold model load.
             async with httpx.AsyncClient(trust_env=False, timeout=4) as check:
                 loaded = (
@@ -48,7 +96,7 @@ class LocalModel:
                 "temperature": 0,
                 "num_predict": 200,
                 "num_ctx": 4096,
-                "num_thread": 2,
+                "num_thread": 4 if self.name.startswith("qwen3:") else 2,
                 "seed": 72,
             },
             "messages": [
@@ -61,6 +109,8 @@ class LocalModel:
                 },
             ],
         }
+        if self.name.startswith("qwen3:"):
+            request["think"] = False
         async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
             response = await client.post(
                 "http://127.0.0.1:11434/api/chat", json=request
@@ -92,7 +142,12 @@ class LocalModel:
 
     async def plan(self, policy, trials, previous, docs):
         choices = options(trials, docs.get("load", "normal"))
+        failures = docs.get("screening", [])
+        for blocked in failures:
+            choices.pop(blocked["action"], None)
         prompt = evidence(policy, trials, previous, docs, choices)
+        if failures:
+            prompt["rejected_without_execution"] = failures
         allowed = {"type": "string", "enum": list(choices)}
         props = {
             "observation": {"type": "string", "maxLength": 165},
@@ -102,7 +157,8 @@ class LocalModel:
         }
         response = await self.complete(
             "Review this live Linux workload. Compare measured values, resource headroom and "
-            "the documented behavior of controls against all limits. State a short factual observation "
+            "the documented behavior of controls against all limits. Identify any binding constraint "
+            "including hard limits on achievable outputs. State a short factual observation "
             "with numbers. Rank up to three DISTINCT experiments from available_actions. "
             "Each is an independent change from now, not a sequence. Prefer a change that could "
             "meet all limits alone. Use hold for unused ranks. Choose hold first when healthy "

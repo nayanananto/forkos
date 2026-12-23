@@ -315,8 +315,26 @@ class Director:
             tool="apply_limits",
         )
 
-    def consult(self, manual):
+    async def consult(self, manual):
+        # A failed probe is a fallback, not a model decision.
+        if hasattr(self.model, "availability"):
+            version = self.active
+            state = await self.model.availability()
+            if version != self.revision or self.stopping:
+                return
+            if not state["ready"]:
+                self.review = False
+                self.consulted = True
+                self.event(
+                    "system",
+                    "Review unavailable",
+                    state["message"],
+                    availability=state["code"],
+                )
+                self.health = "checking" if self.trials[-1]["failed"] else "verifying"
+                return
         self.review_start = time.monotonic()
+        self.screening = []
         self.review = False
         self.consulted = True
         self.exhausted = False
@@ -331,16 +349,26 @@ class Director:
             model=self.model.name,
             automatic=not manual,
         )
+        self.launch_review()
+
+    def launch_review(self):
+        self.call_started = time.monotonic()
         context = {
             "policy": self.policy,
             "trials": list(self.trials[-5:]),
             "previous": [item for item in self.memory if item.get("load") == self.mode][
                 -2:
             ],
-            "docs": {**self.docs, "load": self.mode},
+            "docs": {**self.docs, "load": self.mode, "screening": self.screening},
         }
         self.record("review", context=context)
         self.pending = asyncio.create_task(self.model.plan(**context))
+        # No call can hold up fallback indefinitely, even if its HTTP stream stalls.
+        task = self.pending
+        deadline = asyncio.get_running_loop().call_later(
+            max(0.1, 150 - (time.monotonic() - self.review_start)), task.cancel
+        )
+        task.add_done_callback(lambda _: deadline.cancel())
         self.request_rev = self.active
 
     async def resolve(self):
@@ -348,6 +376,14 @@ class Director:
         if self.request_rev != self.revision or self.stopping:
             return
         self.owner = "traditional"
+        if task.cancelled():
+            self.event(
+                "system",
+                "Review timed out",
+                "The session kept running. Traditional feedback continues.",
+            )
+            self.health = "checking" if self.trials[-1]["failed"] else "verifying"
+            return
         try:
             result = task.result()
             if (
@@ -393,7 +429,7 @@ class Director:
             "Model returned",
             result["observation"],
             proposal=result,
-            seconds=round(time.monotonic() - self.review_start, 2),
+            seconds=round(time.monotonic() - self.call_started, 2),
         )
         latest = self.trials[-1]
         skip = None
@@ -420,6 +456,23 @@ class Director:
                         **item,
                     )
             if candidate is None:
+                if (
+                    checks
+                    and not self.screening
+                    and time.monotonic() - self.review_start < 95
+                ):
+                    self.screening = [
+                        {"action": x["action"], "reason": x["blocked"]} for x in checks
+                    ]
+                    self.owner = "llm"
+                    self.health = "reviewing"
+                    self.event(
+                        "llm",
+                        "Revising proposal",
+                        "The supervisor returned the failed checks. No settings changed.",
+                    )
+                    self.launch_review()
+                    return
                 skip = "No proposed change passed the preflight checks."
         if skip:
             self.event("traditional", "No trial needed", skip)
@@ -469,7 +522,7 @@ class Director:
                 await self.resolve()
             return
         if self.review and self.attempts + self.model_trials < 4:
-            self.consult(True)
+            await self.consult(True)
             return
         if not failed:
             if self.good >= 2 and self.health != "stable":
@@ -542,7 +595,7 @@ class Director:
                 )
                 return
         if self.strategy == "hybrid" and not self.consulted:
-            self.consult(False)
+            await self.consult(False)
             return
         self.exhausted = True
         best = min(

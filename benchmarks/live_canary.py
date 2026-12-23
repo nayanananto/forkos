@@ -25,7 +25,7 @@ def act(operation, value=""):
     return r.json()
 
 
-def until(label, test, timeout=90):
+def until(label, test, timeout=180):
     start = time.monotonic()
     while True:
         s = state()
@@ -100,6 +100,16 @@ def main():
                 errors = []
                 page.on("pageerror", lambda err: errors.append(str(err)))
                 page.goto(ROOT.split("/api")[0] + "/control")
+                page.locator("#readiness.ready").wait_for(timeout=15000)
+                assert (
+                    page.locator("#strategy [data-strategy=hybrid]").get_attribute(
+                        "aria-pressed"
+                    )
+                    == "true"
+                )
+                assert page.locator(
+                    "#strategy [data-strategy=traditional]"
+                ).is_disabled()
                 page.locator("#instruction").fill(
                     "Prioritize the API and keep CPU below 82%"
                 )
@@ -202,11 +212,28 @@ def main():
                 page.goto(ROOT.split("/api")[0] + "/control")
                 page.locator("#strip .llm").first.wait_for()
                 page.locator("#trad.on").wait_for()
+                page.locator("#outcome").wait_for()
+                assert page.locator("#outcomeMeta").inner_text().startswith("Automatic")
                 page.locator("#filter").select_option("llm")
                 assert page.locator("#events .traditional").count() == 0
                 page.get_by_text("Model returned", exact=True).first.click()
                 page.locator("#events details[open] pre").first.wait_for()
                 page.screenshot(path=str(out / "handoff.png"), full_page=True)
+                page.goto(ROOT.split("/api")[0] + "/control/recorded")
+                page.locator("#llm.on").wait_for()
+                assert not page.locator("#toggle").is_visible()
+                for label in (
+                    "Model response",
+                    "Trial result",
+                    "Dual target",
+                    "Unmet",
+                    "Recovery",
+                ):
+                    page.get_by_role("button", name=label, exact=True).click()
+                    if label == "Unmet":
+                        assert page.locator("#health").inner_text() == "Outside target"
+                assert page.locator("#health").inner_text() == "Within target"
+                assert state()["revision"] == version
                 assert not errors, errors
                 browser.close()
         # Intentionally infeasible. Trigger the same feedback and escalation as a real conflict.

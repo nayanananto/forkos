@@ -38,6 +38,16 @@ def mount(app, folder, distro=None, model="qwen2.5:3b"):
     async def state():
         return lab.view()
 
+    @app.get("/control/recorded")
+    async def recorded():
+        return FileResponse(
+            WEB / "recorded.html", headers={"Cache-Control": "no-store"}
+        )
+
+    @app.get("/api/control/readiness")
+    async def readiness():
+        return await lab.model.availability()
+
     @app.get("/api/control/log")
     async def log():
         if not lab.run_id:

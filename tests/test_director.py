@@ -351,3 +351,114 @@ def test_dashboard_never_applies_a_known_infeasible_trial(tmp_path):
         assert any(e["title"] == "Proposal screened out" for e in d.events)
 
     asyncio.run(run())
+
+
+def test_unavailable_does_not_fake_llm_control(tmp_path):
+    async def run():
+        d = director(tmp_path)
+
+        async def unavailable():
+            return {"ready": False, "code": "memory", "message": "Low memory"}
+
+        d.model.availability = unavailable
+        for _ in range(14):
+            await sample(d)
+        assert d.owner == "traditional" and not d.pending and not d.model.calls
+        assert any(e["title"] == "Review unavailable" for e in d.events)
+        assert all(s["owner"] == "traditional" for s in d.history)
+        assert d.health == "limited"
+
+    asyncio.run(run())
+
+
+def test_revision_changed_during_probe(tmp_path):
+    async def run():
+        d = director(tmp_path)
+
+        async def status():
+            d.inject("traffic")
+            return {"ready": True}
+
+        d.model.availability = status
+        d.ask()
+        await sample(d)
+        assert d.revision != d.active and d.health == "switching"
+        assert not d.model.calls and not d.pending
+
+    asyncio.run(run())
+
+
+def test_context_contains_measurements_and_relevant_documents():
+    from forkos.director.review import evidence, options
+
+    docs = {
+        "readrate_help": "local reference",
+        "compression": "gzip",
+        "load": "normal",
+        "sql_ms": "SQL timing",
+    }
+    t = [{"config": BASE, "metrics": {"fps": 55, "cpu_pct": 20}, "failed": ["min_fps"]}]
+    ctx = evidence(policy("video"), t, [], docs, options(t, "normal"))
+    assert ctx["manual"] == {"readrate_help": "local reference"}
+    assert ctx["now"]["settings"]["input_ceiling_fps"] == 55
+    assert ctx["now"]["measured"]["fps"] == 55
+    assert (
+        "input_ceiling_fps=20" in ctx["available_actions"]
+    )  # policy screening happens after inference
+    assert not any("compression=" in action for action in ctx["available_actions"])
+
+
+def test_unknown_strategy_keeps_server_idle(tmp_path):
+    d = Director(Model(), tmp_path)
+    with pytest.raises(ValueError, match="strategy|control"):
+        d.start("superuser")
+    assert d.task is None and d.stage == "offline"
+
+
+def test_blocked_candidates_return_evidence_once_without_assigning_an_answer(tmp_path):
+    async def run():
+        d = director(tmp_path)
+        d.policy = policy("video", {"min_fps": 140})
+        calls = []
+
+        async def plan(**kw):
+            calls.append(kw)
+            if len(calls) == 1:
+                cfg = dict(d.cfg, threads=4)
+                move = "threads=4"
+            else:
+                cfg = dict(d.cfg, pace=180)
+                move = "input_ceiling_fps=180"
+            return {
+                "config": cfg,
+                "decision": "try",
+                "observation": "Throughput low",
+                "ranked": [{"action": move, "config": cfg}],
+            }
+
+        d.model.plan = plan
+        d.ask()
+        await sample(d)
+        await sample(d)
+        assert not d.applied and d.owner == "llm" and len(calls) == 2
+        assert calls[1]["docs"]["screening"][0]["action"] == "threads=4"
+        assert "180" not in str(calls[1]["docs"]["screening"])
+        await sample(d)
+        assert len(d.applied) == 1 and d.cfg["pace"] == 180
+
+    asyncio.run(run())
+
+
+def test_response_timeout_leaves_feedback_alive(tmp_path):
+    async def run():
+        d = director(tmp_path)
+        await escalate(d)
+        d.pending.cancel()
+        await asyncio.sleep(0)
+        await sample(d)
+        assert d.owner == "traditional" and d.events[-1]["title"] == "Review timed out"
+        await sample(d, True)
+        await sample(d, True)
+        assert d.health == "stable"
+
+    asyncio.run(run())

@@ -79,8 +79,10 @@ function plot(s){
 function eventInfo(e){
   const d=e.detail,info=["Revision "+e.revision];
   if(d.parser)info.push("Read by "+d.parser);
+  if(e.title==="LLM intervention")info.push(d.automatic?"Triggered by feedback":"Requested by operator");
   if(d.tool)info.push("MCP · "+d.tool);
   if(d.model)info.push("Model · "+d.model);
+  if(d.rank)info.push("Proposal "+d.rank+" · "+d.action);
   if(d.error)info.push(d.error);
   if(d.policy||d.limits){
     const limits=d.limits||d.policy.limits;
@@ -88,8 +90,14 @@ function eventInfo(e){
   }
   for(const [key,[a,b]] of Object.entries(d.changes||{}))info.push(key+"  "+a+" → "+b);
   if(d.metrics)for(const [k,n,u] of fields)info.push(n+"  "+fmt(d.metrics[k])+" "+u);
-  if(d.proposal)info.push("Proposed action · "+(d.proposal.action||d.proposal.decision));
-  const config=d.proposal?.config||d.config||d.readback?.config;
+  if(d.proposal){
+    if(d.seconds!=null)info.push("Review lasted "+d.seconds+" s");
+    const ranked=d.proposal.ranked||[];
+    if(ranked.length)info.push(...ranked.map((p,i)=>(i+1)+". "+p.action));
+    else info.push("Proposed action · "+(d.proposal.action||d.proposal.decision));
+    if(d.proposal.reference)info.push("References · "+d.proposal.reference.join(", "));
+  }
+  const config=d.config||d.readback?.config;
   if(config)info.push(Object.entries(config).map(([k,v])=>k+" "+v).join(" · "));
   if(d.readback?.actual_nice!=null)info.push("Linux nice "+d.readback.actual_nice+" · FFmpeg PID "+d.readback.encoder);
   if(d.readback?.epoch!=null)info.push("Worker confirmed update "+d.readback.epoch);
@@ -114,9 +122,83 @@ function timeline(s){
   host.replaceChildren(...(rows.length?rows:[node("p","empty",filter?"No matching decisions yet.":"Start a session to see measurements, adjustments and model reviews here.")]));
   if(prior>5)host.scrollTop=prior+host.scrollHeight-oldHeight;
 }
+// The controller timeline shows who was deciding, separately from verified changes.
+let selectedMode="hybrid",probe=null;
+function availability() {
+  const selected=state && ["running","starting","stopping"].includes(state.stage)?state.strategy:selectedMode;
+  const label=el("readiness");
+  if(!label||document.body.classList.contains("archive"))return;
+  label.className="";
+  if(selected==="traditional"){
+    label.textContent="Numerical tuning only. Ambiguous requests may still use Ollama.";
+  }else if(!probe){
+    label.textContent="Checking local model…";
+  }else{
+    label.className=probe.ready?"ready":"waiting";
+    label.textContent=probe.message;
+  }
+}
+async function checkModel(){
+  try{
+    const r=await fetch("/api/control/readiness",{cache:"no-store",signal:AbortSignal.timeout(6500)});
+    if(!r.ok)throw Error();
+    probe=await r.json();
+  }catch{probe={ready:false,message:"Model status unavailable. Feedback can run independently."}}
+  availability();
+  setTimeout(checkModel,15000);
+}
+function sessionControls(s) {
+  const locked=["starting","running","stopping"].includes(s.stage);
+  if(locked)selectedMode=s.strategy||"hybrid";
+  for(const b of document.querySelectorAll("#strategy button")){
+    b.disabled=locked||busy;
+    b.setAttribute("aria-pressed",String(b.dataset.strategy===selectedMode));
+  }
+  el("review").hidden=selectedMode==="traditional";
+  el("model").hidden=selectedMode==="traditional";
+  availability();
+}
+function outcome(s){
+  const wrap=el("outcome");
+  const session=s.events.filter(e=>e.revision===s.active);
+  const review=session.findLast(e=>["LLM intervention","Review unavailable"].includes(e.title));
+  const reviewEvents=review?session.filter(e=>e.id>=review.id):[];
+  const proposal=reviewEvents.findLast(e=>e.title==="Model returned");
+  const applied=reviewEvents.find(e=>e.title==="Settings applied"&&e.source==="llm");
+  const blocked=reviewEvents.filter(e=>e.title==="Proposal screened out");
+  const rollback=reviewEvents.find(e=>e.title==="Trial rejected");
+  const offline=reviewEvents.find(e=>["Model unavailable","Review unavailable","Review timed out"].includes(e.title));
+  const confirmation=session.findLast(e=>e.title==="Verified");
+  wrap.hidden=s.stage!=="running"||s.active!==s.revision||!review;
+  if(wrap.hidden)return;
+  let badge="In review", info=review.note;
+  if(offline){badge="Fallback";info=offline.note}
+  else if(rollback){badge="Rolled back";info="Two checks missed the target. Restored the earlier settings."}
+  else if(applied){
+    badge="Live trial";
+    info=Object.entries(applied.detail.changes).map(([k,v])=>(k==="pace"?"Input cap":k)+" "+v[0]+" → "+v[1]+(k==="pace"?" fps":"")).join(" · ");
+  }else if(reviewEvents.at(-1)?.title==="Revising proposal"){badge="Revising";info="Checking alternatives after the first proposals failed validation."}
+else if(proposal){
+    badge=blocked.length?"Screened out":"Held";
+    info=blocked.at(-1)?.detail.blocked||reviewEvents.find(e=>e.title==="No trial needed")?.note||"No live change.";
+  }
+  if(confirmation&&confirmation.id>review.id&&s.health==="stable"){
+    if(confirmation.source==="llm")badge="LLM verified";
+    else info+=" Traditional control met the targets.";
+  }
+  const meta=[offline?"Local model unavailable":review.detail.automatic?"Automatic":"Manual"];
+  if(proposal?.detail.seconds!=null)meta.push(fmt(reviewEvents.reduce((v,e)=>v+(e.detail.seconds||0),0))+" s review");
+  if(blocked.length)meta.push(blocked.length+" screened");
+  text("outcomeTitle",badge);
+  text("outcomeMeta",meta.join(" · "));
+  text("outcomeInfo",info);
+  wrap.classList.toggle("accepted",badge==="LLM verified");
+}
+
 function render(s){
   if(state?.session!==s.session||s.stage==="offline")message("");
   state=s;
+  sessionControls(s);
   const running=s.stage==="running",active=running||s.stage==="starting",handoff=running&&s.owner==="llm";
   const status=running?s.health:s.stage;
   const ready=running&&!busy;
@@ -131,7 +213,7 @@ function render(s){
   el("focus").querySelector("strong").textContent=priorities[s.priority.priority];
   el("send").disabled=!ready;el("instruction").disabled=!ready;
   for(const b of document.querySelectorAll("#examples button"))b.disabled=!ready;
-  el("review").disabled=!ready||handoff||s.review;
+  el("review").disabled=!ready||handoff||s.review||s.strategy==="traditional";
   for(const b of document.querySelectorAll("[data-mode]")){
     b.disabled=!ready||(b.dataset.mode==="compression"&&!s.inventory.gzip);
     b.setAttribute("aria-pressed",String(b.dataset.mode===s.load));
@@ -141,8 +223,8 @@ function render(s){
   el("actor").className="owner "+(handoff?"ai":running?"back":"");
   const lastFailure=s.events.findLast(e=>e.revision===s.revision&&["Model unavailable","No trial needed","Trial rejected"].includes(e.title));
   const hint={
-    offline:"Start the session to monitor live Linux services.",
-    starting:"Preparing a private PostgreSQL database and starting the encoder and API.",
+    offline:"Choose a tuning strategy and start a session. Enter a priority as soon as Linux connects.",
+    starting:"Preparing a private PostgreSQL database and starting the encoder and API. On WSL the first sample can take a few minutes.",
     stopping:"Closing the private workloads and saving the session log.",
     error:"The Linux worker disconnected. Check the server log before restarting.",
     switching:"Applying the new priority and workload settings to Linux.",
@@ -153,7 +235,7 @@ function render(s){
     verifying:"Measuring the effect of the latest settings before accepting them."
   };
   text("why",s.review?"Review queued for the next complete sample.":handoff&&status!=="reviewing"?"Testing the LLM proposal. Two misses trigger an automatic rollback.":hint[status]||"Waiting for the first complete sample.");
-  plot(s);timeline(s);
+  outcome(s);plot(s);timeline(s);
 }
 function message(str,fail=false){text("message",str);el("message").classList.toggle("fail",fail)}
 async function request(action,value){
@@ -180,10 +262,11 @@ async function request(action,value){
   }
 }
 el("command").onsubmit=e=>{e.preventDefault();if(!busy)request("priority",el("instruction").value.trim())};
-el("toggle").onclick=()=>request(["starting","running"].includes(state.stage)?"stop":"start");
+el("toggle").onclick=()=>["starting","running"].includes(state.stage)?request("stop"):request("start",selectedMode);
+for(const b of document.querySelectorAll("#strategy button"))b.onclick=()=>{selectedMode=b.dataset.strategy;sessionControls(state)};
 el("review").onclick=()=>request("review");
 el("filter").onchange=()=>{el("events").scrollTop=0;if(state)timeline(state)};
 for(const b of document.querySelectorAll("#examples button"))b.onclick=()=>{el("instruction").value=b.textContent;el("instruction").focus()};
 for(const b of document.querySelectorAll("[data-mode]"))b.onclick=()=>request("load",b.dataset.mode);
 async function poll(){await request();setTimeout(poll,1000)}
-poll();
+if(!document.body.classList.contains("archive")){poll();checkModel()}

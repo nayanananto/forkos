@@ -18,11 +18,16 @@
 <div class="logo"><svg><use href="#fork"/></svg>ForkOS</div>
 <span class="crumb">Performance lab</span>
 <div id="host"><svg><use href="#linux"/></svg><span id="platform">Linux session</span></div>
-<a id="downloadLog" class="secondary" href="/api/control/log" hidden><svg><use href="#download"/></svg> <span>Session log</span></a>
+<a aria-label="Download session log" id="downloadLog" class="secondary" href="/api/control/log" hidden><svg><use href="#download"/></svg> <span>Session log</span></a>
 <button id="toggle" class="primary" disabled>Connecting…</button>
 </div></header>
 <main class="wrap">
 <div class="heading"><h1>Live priorities</h1><span class="state" id="health" role="status">Offline</span><span id="time"></span></div>
+<div class="modebar">
+<div id="strategy" role="group" aria-label="Tuning strategy for next session"><button data-strategy="hybrid" aria-pressed="true">Hybrid</button><button data-strategy="traditional" aria-pressed="false">Traditional only</button></div>
+<span id="readiness" aria-live="polite">Checking local model…</span>
+<a href="/control/recorded" id="demoLink" class="secondary" target="_blank" rel="noopener">Recorded demo <svg><use href="#arrow"/></svg></a>
+</div>
 <div class="grid">
 <div class="stack">
 <section class="policy">
@@ -31,7 +36,7 @@
 <input maxlength="320" id="instruction" required placeholder="Video first, CPU below 85%" autocomplete="off">
 <button type="submit" id="send" class="primary">Apply <svg><use href="#arrow"/></svg></button>
 </form>
-<div id="examples"><span>Try</span><button>Prioritize the API</button><button>Speed up video</button><button>Database first</button><button>Balance everything</button></div>
+<div id="examples"><span>Try</span><button>API first, 140 FPS</button><button>Speed up video</button><button>Database first</button><button>Balance everything</button></div>
 <div id="message" role="status"></div>
 </section>
 <section class="telemetry">
@@ -39,7 +44,7 @@
 <div id="plots"></div>
 <div id="handoff">
 <div class="line"><h3>Decision history</h3><div class="key"><span>Traditional</span><span>LLM</span></div></div>
-<div id="strip"></div><div class="axis"><span id="range">Waiting for samples</span><span>Now</span></div>
+<div id="strip" aria-label="Controller by sample, oldest first"></div><div class="axis"><span id="range">Waiting for samples</span><span>Now</span></div>
 </div>
 </section>
 <section class="workload">
@@ -54,9 +59,10 @@
 <div class="line"><h2>In control</h2><span class="model" id="model"></span></div>
 <div class="switch"><div id="trad"><svg><use href="#meter"/></svg>Traditional</div><svg><use href="#arrow"/></svg><div id="llm"><svg><use href="#spark"/></svg>LLM agent</div></div>
 <p id="why">Start the session to monitor live Linux services.</p>
+<div id="outcome" hidden><div class="line"><strong id="outcomeTitle"></strong><span id="outcomeMeta"></span></div><p id="outcomeInfo"></p></div>
 <button id="review" class="secondary"><svg><use href="#spark"/></svg>Request LLM review</button>
 </section>
-<section id="timeline"><div class="line"><h2>Decision log</h2><select id="filter" aria-label="Filter decision log"><option value="">All events</option><option value="traditional">Traditional</option><option value="llm">LLM</option><option value="policy">Priority</option><option value="load">Workload</option></select></div>
+<section id="timeline"><div class="line"><h2>Decision log</h2><select id="filter" aria-label="Filter decision log"><option value="">All events</option><option value="traditional">Traditional</option><option value="llm">LLM</option><option value="system">System</option><option value="policy">Priority</option><option value="load">Workload</option></select></div>
 <div id="events" tabindex="0" aria-label="Decision events"></div>
 </section>
 </aside>
