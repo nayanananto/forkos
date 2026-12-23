@@ -3,6 +3,7 @@ import json
 import time
 import httpx
 from .spec import SPACE
+from . import explore
 
 MODEL = "qwen3:14b"
 SYSTEM = ("Choose one untested configuration for the concurrent Linux services to meet all limits. "
@@ -33,8 +34,14 @@ def validate(obj):
     return {k:obj[k] for k in SPACE}
 
 
-async def decide(history, goal, docs, left, seed):
-    payload = dict(model=MODEL, messages=messages(history,goal,docs,left), format=SCHEMA,
+async def decide(history, goal, docs, left, seed, memory=None):
+    if memory is None:
+        prompt, output = messages(history,goal,docs,left), SCHEMA
+    else:
+        moves = explore.menu(history)
+        prompt = explore.messages(history,goal,docs,left,memory)
+        output = explore.schema(moves)
+    payload = dict(model=MODEL, messages=prompt, format=output,
                    stream=False,think=False,keep_alive="45m",
                    options=dict(num_ctx=8192,num_thread=4,num_predict=180,temperature=.2,seed=seed))
     entry = dict(request=payload)
@@ -48,7 +55,8 @@ async def decide(history, goal, docs, left, seed):
             entry["response"] = result
             if result["model"]!=MODEL or not result["done"] or result.get("done_reason")=="length":
                 raise ValueError("incomplete model response")
-            proposal = validate(json.loads(result["message"]["content"]))
+            answer = json.loads(result["message"]["content"])
+            proposal = validate(answer) if memory is None else explore.decode(answer, moves)
     except (ValueError, KeyError, TypeError, httpx.HTTPError) as err:
         entry["error"] = type(err).__name__
     entry["seconds"] = round(time.monotonic()-start,3)

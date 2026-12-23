@@ -12,11 +12,13 @@ from mcp.client.stdio import stdio_client
 from .control import misses, route, score, traditional
 from .measure import prepare
 from .planner import decide
+from .explore import experience
 from .search import bayes
 from .spec import BASE, SPACE
 
 OUT = Path("results")
 ARMS = ["default", "traditional", "bayes", "agent", "hybrid"]
+PAIR = [*ARMS, "explorer"]
 BUDGET = 3
 GOALS = [dict(min_fps=f, max_p95_ms=t, max_cpu_pct=c, max_pss_mib=m, max_kib_frame=k, max_errors=0)
          for f,t,c,m,k in [(95,20,86,420,23), (160,12,82,415,16), (115,17,78,505,23),
@@ -30,7 +32,10 @@ def design(rep):
     config = []
     for i,index in enumerate(order):
         start = (i+rep)%len(ARMS)
-        config.append(dict(index=index, limits=GOALS[index], arms=ARMS[start:]+ARMS[:start],
+        arms = ARMS[start:]+ARMS[:start]
+        # Counterbalance adjacent old/new planners, preserving the original five-policy order.
+        arms.insert(arms.index("agent") + (i+rep)%2, "explorer")
+        config.append(dict(index=index, limits=GOALS[index], arms=arms,
                            seed=50000+100*rep+10*i))
     return config
 
@@ -42,7 +47,7 @@ async def tool(session, name, **kw):
     return json.loads(result.content[0].text)
 
 
-async def evaluate(session, arm, initial, phase, docs):
+async def evaluate(session, arm, initial, phase, docs, memory):
     start = time.monotonic()
     limits, seed = phase["limits"], phase["seed"]
     rng = random.Random(seed)
@@ -56,14 +61,14 @@ async def evaluate(session, arm, initial, phase, docs):
     for i in range(BUDGET):
         if arm == "default" or any(not r["failed"] for r in rows):
             break
-        source = route(arm,rows,calls)
+        source = route("agent" if arm=="explorer" else arm,rows,calls)
         action = dict(source=source)
         if source == "traditional":
             cfg = traditional(rows,limits)
         elif source == "bayes":
             cfg = bayes(rows,SPACE,rng)
         else:
-            cfg, record = await decide(rows,limits,docs,BUDGET-i,seed+i)
+            cfg, record = await decide(rows,limits,docs,BUDGET-i,seed+i,memory)
             action["model"] = record
             calls += 1
         action.update(config=cfg,accepted=bool(cfg and all(cfg != r["config"] for r in rows)))
@@ -86,23 +91,32 @@ async def main(rep, first, end):
         env={k:os.environ[k] for k in ["PATH","PGHOST","PGPORT","PGDATABASE","PGUSER"]})
     async with stdio_client(server) as (read,write), ClientSession(read,write) as session:
         await session.initialize()
-        current = {arm:BASE for arm in ARMS}
+        current = {arm:BASE for arm in PAIR}
+        banks = {"explorer": [], "hybrid": []}
+
+        def commit(row):
+            owner = row["arm"]
+            current[owner] = row["next_config"]
+            if owner in banks:
+                record = experience(row)
+                if record is not None:
+                    banks[owner].append(record)
         schedule = design(rep)
         # Retrieve only field definitions based on the exposed observation/control schema.
         docs = await tool(session, "lookup_fields",names=[*SPACE,"cpu_pct","pss_mib","p95_ms",
                               "sql_ms","pool_wait_ms","hits","kib_frame","fps"])
-        (OUT/"plan.json").write_text(json.dumps(dict(rep=rep,schedule=schedule,docs=docs),indent=2))
+        (OUT/"plan.json").write_text(json.dumps(dict(rep=rep,schedule=schedule,docs=docs,protocol="explore-v1"),indent=2))
         trace = OUT/"trace.jsonl"
         if first:
             earlier = [json.loads(line) for line in trace.read_text().splitlines()]
-            assert len(earlier) == len(ARMS)*first
+            assert len(earlier) == len(PAIR)*first
             for row in earlier:
-                current[row["arm"]] = row["next_config"]
+                commit(row)
         with trace.open("a" if first else "x") as out:
             for phase in schedule[first:end]:
                 for arm in phase["arms"]:
-                    row = await evaluate(session,arm,current[arm],phase,docs)
-                    current[arm] = row["next_config"]
+                    row = await evaluate(session,arm,current[arm],phase,docs,banks.get(arm))
+                    commit(row)
                     print(json.dumps(row),file=out,flush=True)
                     print(phase["index"],arm,row["passed"],[x["failed"] for x in row["checks"]],
                           len(row["actions"]),row["seconds"],flush=True)

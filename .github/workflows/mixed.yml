@@ -1,7 +1,7 @@
-name: ForkOS concurrent service integration
+name: ForkOS paired exploration and experience test
 on:
   push:
-    branches: [experiment/mixed-linux]
+    branches: [experiment/mixed-memory]
     paths: ['.github/workflows/mixed.yml', 'benchmarks/mixed/**']
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
       matrix:
         seed: [16, 17, 18, 19, 20]
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 140
     env:
       PYTHONUNBUFFERED: "1"
       OPENBLAS_NUM_THREADS: "1"
@@ -30,7 +30,7 @@ jobs:
           python-version: '3.12'
       - name: Create private PostgreSQL cluster and install test dependencies
         run: bash benchmarks/mixed/setup.sh
-      - run: python -m pytest -q tests/test_mixed.py
+      - run: python -m pytest -q tests/test_mixed.py tests/test_explore.py
       - name: Load pinned local model
         run: bash benchmarks/ci/integration.sh
       - name: Compare controllers through phase 1
