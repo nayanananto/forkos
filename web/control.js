@@ -19,7 +19,7 @@ const fields=[
 ];
 const fmt=n=>Number(n.toFixed(1)).toLocaleString("en-US");
 const statuses={offline:"Offline",starting:"Starting",stopping:"Stopping",error:"Connection failed",warming:"Warming up",switching:"Switching",verifying:"Verifying",checking:"Checking",reviewing:"LLM review",limited:"Limits unmet",stable:"On target"};
-const colors=["traditional","llm"];
+
 let state=null,busy=false,lastPlot="",lastEvents="",serial=0,painted=0;
 const charts=fields.map(([key,name,unit,limit,op,tip])=>{
   const box=node("div","metric");
@@ -40,7 +40,8 @@ const charts=fields.map(([key,name,unit,limit,op,tip])=>{
     const low=Math.min(...values,...guides,limitValue)*.78;
     const high=Math.max(...values,...guides,limitValue,low+1)*1.07;
     const y=n=>(56-52*(n-low)/(high-low)).toFixed(2);
-    const x=i=>((60-h.length+i)*157/59+1.5).toFixed(2);
+    const slots=Math.max(h.length,12);
+    const x=i=>((slots-h.length+i)*157/(slots-1)+1.5).toFixed(2);
     const path=values.map((n,i)=>(i?"L":"M")+x(i)+" "+y(n)).join(" ");
     const ref=guides.map((n,i)=>(i?"H"+x(i)+" V":"M0 ")+y(n)).join(" ");
     // Only finite numbers computed from service measurements enter SVG geometry.
@@ -55,17 +56,18 @@ function plot(s){
   lastPlot=key;
   charts.forEach(c=>c(h,s,latest));
   text("measure",latest?(latest.metrics.errors?latest.metrics.errors+" request errors":fmt(latest.metrics.rps)+" req/s · 0 errors"):"Awaiting sample");
-  el("strip").replaceChildren(...Array.from({length:60},(_,i)=>{
-    const record=h[i+h.length-60],bar=node("div",record?.owner);
+  const slots=Math.max(h.length,12);
+  el("strip").replaceChildren(...Array.from({length:slots},(_,i)=>{
+    const record=h[i+h.length-slots],bar=node("div",record?.owner);
     if(record)bar.title=local(record.time)+" · "+names[record.owner]+" · "+(record.failed.length?"Outside target":"Within target")+" · "+fmt(record.metrics.fps)+" fps";
     return bar;
   }));
-  text("range",h.length?local(h[0].time)+" · "+h.length+" windows":"Waiting for samples");
+  text("range",h.length?local(h[0].time)+" · "+h.length+" samples":"Waiting for samples");
   el("strip").nextElementSibling.lastElementChild.textContent=last?local(last.time):"Now";
   const c=latest?.config,m=latest?.metrics;
   const list=[
     ["FFmpeg",c?c.threads+" thread"+(c.threads===1?"":"s")+" · "+c.preset+" · nice "+c.nice+" · cap "+c.pace+" fps":"Video encoder"],
-    ["PostgreSQL",c?fmt(m.queries)+" queries · "+fmt(m.sql_ms)+" ms SQL · pool "+c.pool:"Private database"],
+    ["PostgreSQL",c?fmt(m.queries)+" queries · "+fmt(m.sql_ms)+" ms p95 · pool "+c.pool:"Private database"],
     ["Web API",c?fmt(m.requests)+" requests · "+fmt(m.hits)+" cache hits · "+c.cache+" slots":"HTTP request handler"]
   ];
   if(s.load==="compression")list.push(["gzip",c?"Level "+c.compression+" · "+m.by_cpu.extra+"% CPU":"Attaching…"]);
@@ -86,9 +88,10 @@ function eventInfo(e){
   }
   for(const [key,[a,b]] of Object.entries(d.changes||{}))info.push(key+"  "+a+" → "+b);
   if(d.metrics)for(const [k,n,u] of fields)info.push(n+"  "+fmt(d.metrics[k])+" "+u);
-  if(d.proposal)info.push("Proposed action · "+d.proposal.decision);
+  if(d.proposal)info.push("Proposed action · "+(d.proposal.action||d.proposal.decision));
   const config=d.proposal?.config||d.config||d.readback?.config;
   if(config)info.push(Object.entries(config).map(([k,v])=>k+" "+v).join(" · "));
+  if(d.readback?.actual_nice!=null)info.push("Linux nice "+d.readback.actual_nice+" · FFmpeg PID "+d.readback.encoder);
   if(d.readback?.epoch!=null)info.push("Worker confirmed update "+d.readback.epoch);
   return info.join("\n");
 }
@@ -112,6 +115,7 @@ function timeline(s){
   if(prior>5)host.scrollTop=prior+host.scrollHeight-oldHeight;
 }
 function render(s){
+  if(state?.session!==s.session||s.stage==="offline")message("");
   state=s;
   const running=s.stage==="running",active=running||s.stage==="starting",handoff=running&&s.owner==="llm";
   const status=running?s.health:s.stage;
@@ -120,11 +124,13 @@ function render(s){
   text("time",s.history.length?"Last sample "+local(s.history.at(-1).time):"");
   text("platform",s.inventory.cores&&running?"Linux · "+s.inventory.cores+" CPUs":"Linux session");
   text("model",s.model);
+  el("trad").setAttribute("aria-current",String(running&&!handoff));el("llm").setAttribute("aria-current",String(handoff));
   text("toggle",active?"Stop session":s.stage==="stopping"?"Stopping…":"Start session");
   el("toggle").classList.toggle("live",active);el("toggle").disabled=s.stage==="stopping";
   el("downloadLog").hidden=!s.session;
   el("focus").querySelector("strong").textContent=priorities[s.priority.priority];
-  el("send").disabled=!ready;el("instruction").disabled=!running;
+  el("send").disabled=!ready;el("instruction").disabled=!ready;
+  for(const b of document.querySelectorAll("#examples button"))b.disabled=!ready;
   el("review").disabled=!ready||handoff||s.review;
   for(const b of document.querySelectorAll("[data-mode]")){
     b.disabled=!ready||(b.dataset.mode==="compression"&&!s.inventory.gzip);
@@ -133,6 +139,7 @@ function render(s){
   text("expiry",running&&s.pressure_seconds?"Reset in "+s.pressure_seconds+"s":"");
   el("trad").classList.toggle("on",running&&!handoff);el("llm").classList.toggle("on",handoff);
   el("actor").className="owner "+(handoff?"ai":running?"back":"");
+  const lastFailure=s.events.findLast(e=>e.revision===s.revision&&["Model unavailable","No trial needed","Trial rejected"].includes(e.title));
   const hint={
     offline:"Start the session to monitor live Linux services.",
     starting:"Preparing a private PostgreSQL database and starting the encoder and API.",
@@ -140,7 +147,7 @@ function render(s){
     error:"The Linux worker disconnected. Check the server log before restarting.",
     switching:"Applying the new priority and workload settings to Linux.",
     stable:"Traditional feedback is watching all targets. Two consecutive samples met your limits.",
-    limited:"Targets remain unmet. Monitoring the best observed settings. Adjust a limit or request a review.",
+    limited:lastFailure?lastFailure.note+" Targets remain unmet.":"Targets remain unmet. Adjust a limit or request a review.",
     reviewing:"The LLM is assessing recent measurements. Linux services continue while it responds.",
     checking:"A target was missed. Checking a second sample before changing settings.",
     verifying:"Measuring the effect of the latest settings before accepting them."
@@ -151,15 +158,16 @@ function render(s){
 function message(str,fail=false){text("message",str);el("message").classList.toggle("fail",fail)}
 async function request(action,value){
   const index=++serial;
+  if(action&&busy&&action!=="stop")return;
   if(action){busy=true;if(state)render(state);message(action==="priority"?"Reading your priority…":"")}
   try{
     const res=await fetch("/api/control"+(action?"/"+action:""),action?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({value:value||""})}:{cache:"no-store",signal:AbortSignal.timeout(7000)});
     const data=await res.json();
     if(!res.ok)throw Error(typeof data.detail==="string"?data.detail:"Check your request and try again.");
     if(index>painted){painted=index;render(data)}
-    if(action==="priority"){
+    if(action==="priority"&&state.revision===data.revision){
       el("instruction").value="";
-      message(priorities[data.priority.priority]+" priority accepted. Checking the new targets.");
+      message(priorities[data.priority.priority]+" priority accepted.");
     }
   }catch(error){
     if(action)message(error.message,true);

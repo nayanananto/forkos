@@ -1,0 +1,287 @@
+"""Hybrid controller invariants. Linux integration uses benchmarks.live_canary."""
+
+import asyncio
+import json
+
+import pytest
+
+from forkos.director.controls import BASE, legal
+from forkos.director.policy import initial, policy, read_request
+from forkos.director.session import Director
+
+
+@pytest.mark.parametrize(
+    "text,key,limits",
+    [
+        ("Prioritize the API and keep CPU below 82%", "api", {"max_cpu_pct": 82}),
+        (
+            "Speed up video, give me 75 fps and 500 MiB memory",
+            "video",
+            {"min_fps": 75, "max_pss_mib": 500},
+        ),
+        ("Database first", "database", {}),
+        ("ভিডিও আগে, CPU ৭৫%", "video", {"max_cpu_pct": 75}),
+        ("এপিআই আগে রাখো", "api", {}),
+        ("video ke priority dao, CPU 70% er niche", "video", {"max_cpu_pct": 70}),
+        ("Web API p95 below 52 ms", "api", {"max_p95_ms": 52}),
+        ("RAM 1 GiB", "balanced", {"max_pss_mib": 1024}),
+        ("Balance everything", "balanced", {}),
+        ("Prioritize video at 600 FPS", "video", {"min_fps": 600}),
+        ("Give video priority over the web API", None, {}),
+    ],
+)
+def test_request(text, key, limits):
+    k, goals = read_request(text, policy("balanced"))
+    assert k == key and all(goals[x] == y for x, y in limits.items())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "CPU -10%",
+        "CPU 150%",
+        "RAM 0 MiB",
+        "Video below 40 FPS",
+        "Do not prioritize video",
+        "delete the database",
+        "CPU above 90%",
+        "80% and 60% CPU",
+        "run 3 extra scripts",
+        "Use 90.4 FPS",
+        "API; stop",
+        "video FPS under 50",
+        "video -5 fps",
+        "RAM 5 MB",
+    ],
+)
+def test_reject(text):
+    with pytest.raises(ValueError):
+        read_request(text, policy("api"))
+
+
+def test_partial_update_and_closed_controls():
+    key, g = read_request("Keep CPU under 75%", policy("video", {"min_fps": 105}))
+    assert key == "video" and g["min_fps"] == 105 and g["max_cpu_pct"] == 75
+    assert legal(initial(policy(key, g), "compression"))
+    assert not legal(dict(BASE, threads=True))
+    assert not legal(dict(BASE, argv="foo"))
+    assert not legal(dict(BASE, preset="custom"))
+    assert not legal(dict(BASE, nice=-1))
+
+
+class Model:
+    name = "controlled test double"
+
+    def __init__(self, decision="try"):
+        self.gate = asyncio.Event()
+        self.calls = []
+        self.decision = decision
+
+    async def intent(self, text):
+        await self.gate.wait()
+        return "video"
+
+    async def plan(self, **kw):
+        self.calls.append(kw)
+        await self.gate.wait()
+        if self.decision == "error":
+            raise RuntimeError("offline")
+        cfg = dict(BASE, pace=180, cache=16)
+        if self.decision == "unsafe":
+            cfg.update(nice=-10)
+        return {
+            "decision": self.decision,
+            "config": cfg,
+            "observation": "Reviewing throughput.",
+        }
+
+
+def director(tmp_path, decision="try"):
+    d = Director(Model(decision), tmp_path)
+    d.run_id = "audit"
+    d.stage = "running"
+    d.revision = d.active = 1
+    d.fresh()
+    d.docs = {"fps": "Encoder frames per second"}
+    d.epoch = 1
+    d.applied = []
+
+    async def call(tool, config, load):
+        assert tool == "apply_limits" and legal(config)
+        d.applied.append(config)
+        return {"config": config, "epoch": d.epoch + 1, "load": load}
+
+    d.call = call
+    return d
+
+
+async def sample(d, good=False):
+    m = {
+        "p95_ms": 5,
+        "cpu_pct": 12,
+        "pss_mib": 180,
+        "errors": 0,
+        "fps": 95 if good else 5,
+    }
+    await d.tick({"config": d.cfg, "load": d.mode, "epoch": d.epoch, "metrics": m})
+    await asyncio.sleep(0)
+
+
+async def escalate(d):
+    for _ in range(6):
+        await sample(d)
+    assert d.owner == "llm" and d.pending and len(d.applied) == 2
+    assert len(d.model.calls) == 1 and d.model.calls[0]["docs"]["fps"]
+    assert d.events[-1]["detail"]["automatic"]
+
+
+def test_live_review_verification_and_reuse(tmp_path):
+    async def run():
+        d = director(tmp_path)
+        await escalate(d)
+        await sample(d)
+        assert len(d.history) == 7 and d.history[-1]["owner"] == "llm"
+        d.model.gate.set()
+        await asyncio.sleep(0)
+        await sample(d)
+        assert d.owner == "llm" and d.cfg["pace"] == 180
+        await sample(d, True)
+        assert d.health != "stable"
+        await sample(d, True)
+        assert d.health == "stable" and d.owner == "traditional"
+        assert d.profiles[d.key()] == d.cfg and d.memory[-1]["config"] == d.cfg
+        await sample(d)
+        assert len(d.trials) == 1 and d.trials[0]["failed"]
+        rows = [
+            json.loads(x)
+            for x in (tmp_path / "audit.jsonl").read_text("utf8").splitlines()
+        ]
+        assert [
+            r["event"]["source"]
+            for r in rows
+            if r["kind"] == "event" and r["event"]["title"] == "Verified"
+        ] == ["llm"]
+
+    asyncio.run(run())
+
+
+def test_two_misses_restore_before_intervention(tmp_path):
+    async def run():
+        d = director(tmp_path)
+        await escalate(d)
+        old = d.cfg
+        d.model.gate.set()
+        await asyncio.sleep(0)
+        await sample(d)
+        assert d.cfg != old
+        await sample(d)
+        await sample(d)
+        assert d.cfg == old and d.owner == "traditional"
+        for _ in range(15):
+            await sample(d)
+        assert len(d.applied) == 4 and len(d.model.calls) == 1 and d.health == "limited"
+        await sample(d, True)
+        await sample(d, True)
+        assert d.health == "stable"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("decision", ["error", "unsafe", "hold"])
+def test_degraded_and_declined_review(tmp_path, decision):
+    async def run():
+        d = director(tmp_path, decision)
+        await escalate(d)
+        d.model.gate.set()
+        await asyncio.sleep(0)
+        for _ in range(8):
+            await sample(d)
+        assert d.owner == "traditional" and d.health == "limited"
+        assert len(d.model.calls) == 1 and all(legal(c) for c in d.applied)
+        assert not any(
+            e["title"] == "Settings applied" and e["source"] == "llm" for e in d.events
+        )
+
+    asyncio.run(run())
+
+
+def test_stale_proposals_cannot_change_priority(tmp_path):
+    async def run():
+        d = director(tmp_path)
+        await escalate(d)
+        task = d.pending
+        d.inject("traffic")
+        d.model.gate.set()
+        await asyncio.sleep(0)
+        assert not d.pending and d.owner == "traditional" and task.cancelled()
+        assert len(d.applied) == 2 and d.revision != d.active
+        with pytest.raises(ValueError):
+            d.inject("unknown")
+        assert d.mode == "traffic"
+
+    asyncio.run(run())
+
+
+def test_stale_interpretation_and_invalid_telemetry(tmp_path):
+    async def run():
+        d = director(tmp_path)
+        pending = asyncio.create_task(d.instruct("Give encoding priority over the API"))
+        await asyncio.sleep(0)
+        d.inject("cpu")
+        d.model.gate.set()
+        with pytest.raises(ValueError, match="superseded"):
+            await pending
+        assert d.policy["priority"] == "balanced"
+        with pytest.raises(RuntimeError, match="stale"):
+            await d.tick({"epoch": -1})
+
+    asyncio.run(run())
+
+
+def test_already_healthy_no_trial(tmp_path):
+    async def run():
+        d = director(tmp_path)
+        d.ask()
+        await sample(d, True)
+        d.model.gate.set()
+        await asyncio.sleep(0)
+        await sample(d, True)
+        await sample(d, True)
+        assert not d.applied and d.health == "stable"
+
+    asyncio.run(run())
+
+
+def test_single_control_schema_and_no_arbitrary_action():
+    from forkos.director.model import LocalModel
+
+    async def run():
+        m = LocalModel()
+        response = "pace=180"
+
+        async def mock(system, context, schema):
+            assert "observations" in context
+            enum = schema["properties"]["action"]["enum"]
+            assert "hold" in enum and "pace=180" in enum
+            assert "pace=55" not in enum
+            assert not any(v.startswith("compression=") for v in enum)
+            return {"observation": "Throughput below goal.", "action": response}
+
+        m.complete = mock
+        data = [{"config": BASE}]
+        p = await m.plan(policy("video"), data, [], {"load": "normal"})
+        assert p["config"] == dict(BASE, pace=180) and p["decision"] == "try"
+        response = "nice=-10"
+        with pytest.raises(ValueError):
+            await m.plan(policy("video"), data, [], {"load": "normal"})
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "bad", ["GPU 90%", "RAM 40 fps", "CPU 42 ms", "Disk below 90%"]
+)
+def test_wrong_units(bad):
+    with pytest.raises(ValueError):
+        read_request(bad, policy("balanced"))
