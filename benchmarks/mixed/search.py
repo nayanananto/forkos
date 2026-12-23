@@ -28,4 +28,3 @@ def bayes(rows, space, rng):
         std = np.sqrt(np.maximum(0, 1 - (kxz*weights).sum(axis=0)))
         selected = int(np.argmin(mean - 1.2*std + np.array([rng.random()*1e-7 for g in grid])))
     return dict(zip(keys, grid[selected]))
-

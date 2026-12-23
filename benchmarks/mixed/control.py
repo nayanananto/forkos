@@ -32,7 +32,8 @@ def traditional(rows, limits):
         # Reserve CPU for other measured processes and include a small margin.
         video = max(1,m["by_cpu"]["video"])
         budget = video + limits["max_cpu_pct"] - m["cpu_pct"]
-        x["threads"] = max(1,min(c["threads"]-1,math.floor(c["threads"]*budget/video)))
+        target = max(1,min(c["threads"]-1,math.floor(c["threads"]*budget/video)))
+        x["threads"] = max(t for t in SPACE["threads"] if t <= target)
         if memory:
             x["pool"] = max(1,c["pool"]//2)
     elif slow and not latency:

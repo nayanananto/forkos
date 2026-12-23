@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        seed: [11, 12, 13, 14, 15]
+        seed: [16, 17, 18, 19, 20]
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     env:
@@ -30,6 +30,7 @@ jobs:
           python-version: '3.12'
       - name: Create private PostgreSQL cluster and install test dependencies
         run: bash benchmarks/mixed/setup.sh
+      - run: python -m pytest -q tests/test_mixed.py
       - name: Load pinned local model
         run: bash benchmarks/ci/integration.sh
       - name: Compare controllers through phase 1
@@ -56,4 +57,3 @@ jobs:
           name: mixed-${{ matrix.seed }}-through-5
           path: results
           retention-days: 7
-
