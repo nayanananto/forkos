@@ -49,6 +49,8 @@ class Policy:
             source = 'verified_memory'
         else:
             cfg, source = choose(self.observed, self.state['goal']), 'bisection'
+        if signature(cfg) in self.rejected:
+            raise ValueError("Proposal already timed out")
         self.provenance = source
         self.log_event('proposal', source=source, config=cfg)
         return EncodingProposal(**cfg, reason=source)

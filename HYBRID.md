@@ -39,6 +39,12 @@ python -m forkos.hybrid_report results --out results/report
 
 The fixture refuses to replace an existing source video. Use fresh output paths. Use the same repeat index for both schedules. Rotate the arm order and model seed by increasing the repeat index. The classical arm alone can be exercised with `--arms classic`. The report requires the full matched set of arms and both suites.
 
+## Conflict and timeout handling
+
+Run `python -m benchmarks.handoff` after fixture setup in an unused results directory for a targeted test. It restores a speed-oriented profile, then requests a smaller file and higher SSIM at the same time. Simply moving CRF in one direction cannot resolve that conflict under the controller's local model. The hybrid restricts its experiment to the remaining presets and asks Qwen to choose. Its numerical counterpart estimates an affordable preset from throughput headroom. Both keep the last trial's measured evidence after rollback, then adjust compression on a promising new preset. Two independent feasibility measurements run only after all five paired tests. This logic was developed after the main comparison.
+
+The current harness treats an encoding or quality deadline reported by an exited worker during an exploratory trial as a failed attempt. It records the timeout separately, rejects that setting, restores and remeasures the entry configuration, and keeps the same trial budget. It never creates a synthetic measurement for a timeout. A deadline on a scored job, unknown worker state or inconsistent scope telemetry still stops the run. A regression test injects the error reported by the Linux worker. The original interrupted cloud comparison and its recheck both use the source revision from before this patch.
+
 ## Measurement
 
 The follow-up uses `--max-crf 30` for every arm and both schedules. Omitting this flag keeps the 24 ceiling. The console still enforces 24. In the follow-up, coordinated and hybrid control also retain a measured configuration when file size alone is too high and estimate a CRF correction toward 94% of the upper size bound, clamped to the lower size bound. They try this only with quality headroom, a legal untested setting and a previously capped encoder. This follow-up changes both the search space and the correction rule. Treat it as a separate experiment. All delivery limits and trial budgets remain unchanged.

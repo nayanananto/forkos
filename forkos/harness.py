@@ -408,6 +408,9 @@ class Harness:
             s["context"]["current"] = row
             self.note("verified", "Target verified", f"{label(row['config'])} passed two fresh windows.", result=row)
 
+    def recoverable_trial_error(self, config, error):
+        return False
+
     async def episode(self, measured=None):
         s = self.state
         s.update(episode=s["episode"] + 1, attempt=0, sources=[], passes=0, verified=None, context={})
@@ -522,7 +525,19 @@ class Harness:
                        f"Waiting for fresh measurements from PID {receipt['pid']}.")
             self.note("tool", "Configuration requested", message,
                       status="verifying", tool=self.configure_tool, receipt=receipt)
-            row = await self.verify()
+            try:
+                row = await self.verify()
+            except ToolError as error:
+                if not self.recoverable_trial_error(config, error):
+                    raise
+                # The worker has exited. Do not invent a sample for the timed-out encode.
+                context["trials"].append(dict(config=config, outcome="timed_out", reason=str(error)))
+                receipt = await self.change(base["config"], "Roll back a timed-out trial.")
+                restored = await self.sample()
+                context["current"] = restored
+                self.note("rollback", "Timed-out trial restored", str(error), status="diagnosing",
+                          tool=self.configure_tool, receipt=receipt, restored=restored)
+                continue
             if not row["failed"]:
                 self.record(row, "verified", choice.reason)
                 return True

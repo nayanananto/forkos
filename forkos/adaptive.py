@@ -202,6 +202,20 @@ class Adaptive(Harness):
         self.log_event("applied", config=config, generation=receipt["generation"], reason=reason)
         return receipt
 
+    def recoverable_trial_error(self, config, error):
+        # Only the completed worker's deadline responses are retryable. Unknown
+        # process state, missing scope telemetry and scoring errors still stop.
+        if str(error) not in (
+            f"Clip {self.clip + 1} exceeded the 210-second encoding deadline. No complete FPS or SSIM score.",
+            f"Clip {self.clip + 1} exceeded the 100-second quality check deadline.",
+        ):
+            return False
+        self.rejected.append(signature(config))
+        self.cache.pop(self.key(), None)
+        self.rule = None
+        self.log_event("trial_timeout", config=config, reason=str(error))
+        return True
+
     async def infer(self, response_type, instructions, context):
         schema = response_type.model_json_schema()
         focus = context.get("trial_misses", {})

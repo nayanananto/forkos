@@ -159,10 +159,13 @@ class Selective:
         s = self.state
         goal = s["goal"]
         seen = {signature(r["config"]) for r in self.observed}
+        seen.update(self.rejected)
         candidate = self.cache.get(self.key())
         source = "verified_memory"
         if not candidate or signature(candidate) in seen:
             reason, candidate = route(self.observed, goal)
+            if candidate and signature(candidate) in seen:
+                reason, candidate = "interval_exhausted", None
             source = "bisection"
             # A one-knob hypothesis cannot fix independent violations together.
             entry = self.observed[0]["config"]
@@ -180,7 +183,7 @@ class Selective:
                 if joint:
                     candidate, source = joint, "coordinated"
             if self.rule is not None and source == "bisection":
-                next_point = refine(self.rule, goal, self.observed, seen.union(self.rejected))
+                next_point = refine(self.rule, goal, self.observed, seen)
                 # A hypothesis about file size must agree with the encoder's
                 # direction before we use it for more than the initial trial.
                 contradictory = (self.rule.adjust == "crf" and self.rule.metric in ("bytes", "ssim")

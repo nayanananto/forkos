@@ -37,6 +37,12 @@ def verify_group(folder):
             check(s["calls"] <= 8 and len(models) == s["inferences"] and
                   sum(e["tokens"] for e in models) == s["tokens"], "budget or token mismatch")
             gates = [e for e in trace if e["kind"] == "intervention"]
+            for i,event in enumerate(trace):
+                if event["kind"] == "trial_timeout":
+                    check(i+2 < len(trace) and trace[i+1]["kind"] == "applied"
+                          and trace[i+1]["reason"].startswith("Roll back ")
+                          and trace[i+2]["kind"] == "reading" and
+                          trace[i+1]["config"] == trace[i+2]["config"], "timeout rollback")
             if arm in ("classic", "coordinated"):
                 check(not models and not gates, "classical policy invoked a model")
             if arm == "hybrid":
@@ -95,6 +101,7 @@ def verify_group(folder):
                    calls=len(models), model_seconds=round(sum(e["seconds"] for e in models),2),
                    interventions=[e["trigger"] for e in gates],
                    errors=sum(e["kind"]=="planner_error" for e in trace),
+                   timeouts=sum(e["kind"]=="trial_timeout" for e in trace),
                    rollbacks=sum(e["kind"]=="applied" and e["reason"].startswith("Roll back ") for e in trace),
                    measurements=len(events), failures=sum(bool(e["failed"]) for e in events),
                    phases=[] if replay else totals["phases"]))

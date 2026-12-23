@@ -59,7 +59,7 @@ def collect(folders):
                     ordinary_pass=sum(not r["failed"] for r in normal),
                     elapsed=info["seconds"], model_time=info["model_seconds"], calls=info["calls"],
                     tokens=info["tokens"], interventions=len(info["interventions"]),
-                    triggers=" ".join(info["interventions"]), errors=info["errors"],
+                    triggers=" ".join(info["interventions"]), errors=info["errors"], timeouts=info["timeouts"],
                     rollbacks=info["rollbacks"], windows=info["measurements"],
                     failed_windows=info["failures"], negative=len(expected),
                     restored=sum(rolled_back), recovered=sum(recovered),

@@ -2,6 +2,8 @@
 
 ForkOS runs six Linux workers and provides two local consoles. **Incident console** investigates missing outputs and verifies recovery after operator approval. **Performance lab** tests configuration changes on Linux applications, a search workload or a running Godot TPS game.
 
+For the Linux CLI experiment with local Qwen3, verified configuration reuse and the numerical comparison, see [Hybrid controller and benchmark](HYBRID.md). The CLI runs independently of the web consoles.
+
 ## Run
 
 From this folder, using Python 3.10 or newer:

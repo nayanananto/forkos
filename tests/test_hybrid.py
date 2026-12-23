@@ -184,3 +184,34 @@ def test_conflicting_size_and_quality_keep_new_preset_after_rollback():
     seq = [start,new,start]
     answer = conflict_step(seq, GOAL, {signature(r["config"]) for r in seq})
     assert answer["preset"] == "fast" and 18 <= answer["crf"] < 24
+
+
+def test_deadline_rolls_back_without_a_fabricated_measurement(tmp_path):
+    class TimeoutOnce(FakeTools):
+        async def call(self, tool, **kwargs):
+            if tool == "observe_encoding" and self.generation == 2:
+                return dict(ok=False, error="Clip 1 exceeded the 210-second encoding deadline. "
+                            "No complete FPS or SSIM score.")
+            return await super().call(tool, **kwargs)
+    p = Phase(index=0,checks=2,min_bytes=900000,max_bytes=1100000,min_ssim=.99)
+    tools = TimeoutOnce()
+    session = Hybrid(tools, TaskLog(tmp_path/"session.db"), "test", [p], tmp_path)
+
+    async def model(kind, instructions, context):
+        if kind == Search:
+            return Search(query="cpu", observe="measurements")
+        assert len(context["rejected"]) == 1
+        return hypothesis(crf=20)
+
+    async def run():
+        session.infer = model
+        await session.start()
+        await session.task
+
+    asyncio.run(run())
+    events = [json.loads(l) for l in (tmp_path/"trace.jsonl").read_text().splitlines()]
+    i = next(n for n,e in enumerate(events) if e["kind"]=="trial_timeout")
+    assert events[i+1]["reason"].startswith("Roll back")
+    assert events[i+2]["kind"] == "reading" and events[i+2]["config"] == events[0]["config"]
+    assert session.state["windows"] == 6 and tools.done
+    assert session.state["status"] == "completed" and session.state["calls"] == 2
