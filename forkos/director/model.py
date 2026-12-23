@@ -24,12 +24,11 @@ class LocalModel:
         self.name = name
 
     async def complete(self, system, context, schema):
-        if (
-            sys.platform == "win32"
-            and self.name == "qwen2.5:3b"
-            and psutil.virtual_memory().available < 2_600_000_000
-        ):
-            # Do not page out the supervised services for a cold 3B model load.
+        if sys.platform == "win32" and psutil.virtual_memory().available < {
+            "qwen2.5:3b": 2_600_000_000,
+            "qwen2.5:0.5b": 1_050_000_000,
+        }.get(self.name, 0):
+            # Do not page out the supervised services for a cold model load.
             async with httpx.AsyncClient(trust_env=False, timeout=4) as check:
                 loaded = (
                     (await check.get("http://127.0.0.1:11434/api/ps"))
@@ -44,7 +43,7 @@ class LocalModel:
             "model": self.name,
             "stream": False,
             "format": schema,
-            "keep_alive": "2m",
+            "keep_alive": "30s" if self.name == "qwen2.5:0.5b" else "2m",
             "options": {
                 "temperature": 0,
                 "num_predict": 200,
@@ -101,16 +100,29 @@ class LocalModel:
                 trial = {**current, field: value}
                 if any(trial == t["config"] for t in trials):
                     continue
-                choices[f"{field}={value}"] = trial
+                label = "input_ceiling_fps" if field == "pace" else field
+                choices[f"{label}={value}"] = trial
         props = {
             "action": {"type": "string", "enum": list(choices)},
             "observation": {"type": "string", "maxLength": 200},
         }
+
+        def describe(t):
+            return {
+                **t,
+                "config": {
+                    ("input_ceiling_fps" if k == "pace" else k): v
+                    for k, v in t["config"].items()
+                },
+            }
+
         prompt = {
             "policy": policy,
-            "reference": docs,
-            "history": previous,
-            "observations": trials,
+            "reference": {
+                ("input_ceiling_fps" if k == "pace" else k): v for k, v in docs.items()
+            },
+            "history": [describe(t) for t in previous],
+            "observations": [describe(t) for t in trials],
             "available_actions": list(choices),
         }
         response = await self.complete(

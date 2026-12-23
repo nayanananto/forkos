@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import sys
 import time
 import uuid
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @asynccontextmanager
 async def local_tools(distro):
+    light = os.getenv("FORKOS_LIVE_LIGHT", "1" if distro else "0") == "1"
     if distro:
         cmd = "wsl.exe"
         args = [
@@ -32,24 +34,27 @@ async def local_tools(distro):
             "--",
             "bash",
             "-lc",
-            "exec ~/.local/share/forkos-live/venv/bin/python -B -m forkos.director.worker",
+            "exec ~/.local/share/forkos-live/venv/bin/python -B -m forkos.director.worker"
+            + (" --light" if light else ""),
         ]
     else:
         cmd = sys.executable
-        args = ["-B", "-m", "forkos.director.worker"]
+        args = ["-B", "-m", "forkos.director.worker"] + (["--light"] if light else [])
     spec = StdioServerParameters(command=cmd, args=args, cwd=str(ROOT))
     async with (
         stdio_client(spec) as (reader, writer),
         ClientSession(reader, writer) as client,
     ):
-        await asyncio.wait_for(client.initialize(), 120)
+        await asyncio.wait_for(client.initialize(), 210 if distro else 120)
 
         async def call(tool, **kw):
             reply = await asyncio.wait_for(
                 client.call_tool(tool, kw), 90 if tool == "sample_services" else 45
             )
             if reply.isError:
-                raise RuntimeError("Linux rejected " + tool)
+                raise RuntimeError(
+                    "Linux rejected " + tool + ": " + str(reply.content[0])[:250]
+                )
             return json.loads(reply.content[0].text)
 
         try:

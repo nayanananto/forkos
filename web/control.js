@@ -66,7 +66,7 @@ function plot(s){
   el("strip").nextElementSibling.lastElementChild.textContent=last?local(last.time):"Now";
   const c=latest?.config,m=latest?.metrics;
   const list=[
-    ["FFmpeg",c?c.threads+" thread"+(c.threads===1?"":"s")+" · "+c.preset+" · nice "+c.nice+" · cap "+c.pace+" fps":"Video encoder"],
+    ["FFmpeg",c?s.inventory.resolution+" · "+c.threads+" thread"+(c.threads===1?"":"s")+" · "+c.preset+" · nice "+c.nice+" · cap "+c.pace+" fps":"Video encoder"],
     ["PostgreSQL",c?fmt(m.queries)+" queries · "+fmt(m.sql_ms)+" ms p95 · pool "+c.pool:"Private database"],
     ["Web API",c?fmt(m.requests)+" requests · "+fmt(m.hits)+" cache hits · "+c.cache+" slots":"HTTP request handler"]
   ];
@@ -122,7 +122,7 @@ function render(s){
   const ready=running&&!busy;
   text("health",statuses[status]||status);el("health").className="state "+status;
   text("time",s.history.length?"Last sample "+local(s.history.at(-1).time):"");
-  text("platform",s.inventory.cores&&running?"Linux · "+s.inventory.cores+" CPUs":"Linux session");
+  text("platform",s.inventory.cores&&running?(s.inventory.light?"Linux light":"Linux")+" · "+s.inventory.cores+" CPUs":"Linux session");
   text("model",s.model);
   el("trad").setAttribute("aria-current",String(running&&!handoff));el("llm").setAttribute("aria-current",String(handoff));
   text("toggle",active?"Stop session":s.stage==="stopping"?"Stopping…":"Start session");

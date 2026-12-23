@@ -6,3 +6,6 @@ __pycache__/
 .pytest_cache/
 .hypothesis/
 
+
+.venv-live/
+/results/

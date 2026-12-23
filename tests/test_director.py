@@ -259,14 +259,14 @@ def test_single_control_schema_and_no_arbitrary_action():
 
     async def run():
         m = LocalModel()
-        response = "pace=180"
+        response = "input_ceiling_fps=180"
 
         async def mock(system, context, schema):
             assert "observations" in context
             enum = schema["properties"]["action"]["enum"]
             assert context["available_actions"] == enum
-            assert "hold" in enum and "pace=180" in enum
-            assert "pace=55" not in enum
+            assert "hold" in enum and "input_ceiling_fps=180" in enum
+            assert "input_ceiling_fps=55" not in enum
             assert not any(v.startswith("compression=") for v in enum)
             return {"observation": "Throughput below goal.", "action": response}
 

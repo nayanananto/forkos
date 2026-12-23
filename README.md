@@ -1,6 +1,8 @@
 # ForkOS
 
-ForkOS runs six Linux workers and provides two local consoles. **Incident console** investigates missing outputs and verifies recovery after operator approval. **Performance lab** tests configuration changes on Linux applications, a search workload or a running Godot TPS game.
+The [Live priorities dashboard](LIVE.md) runs FFmpeg, PostgreSQL and a web API on Linux. Change goals in natural language, add load, and watch traditional feedback and a local LLM take turns. Run `python -m forkos.director` after setup.
+
+ForkOS also runs six Linux workers and provides two other local consoles. **Incident console** investigates missing outputs and verifies recovery after operator approval. **Performance lab** tests configuration changes on Linux applications, a search workload or a running Godot TPS game.
 
 For the Linux CLI experiment with local Qwen3, verified configuration reuse and the numerical comparison, see [Hybrid controller and benchmark](HYBRID.md). The CLI runs independently of the web consoles.
 

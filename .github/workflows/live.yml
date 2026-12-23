@@ -2,7 +2,7 @@ name: Live policy handoff
 on:
   push:
     branches: [feature/live-priorities]
-    paths: ['.github/workflows/live.yml', 'forkos/director/**', 'benchmarks/live_canary.py', 'web/control.*', 'tests/test_director.py']
+    paths: ['.github/workflows/live.yml', 'forkos/director/**', 'benchmarks/live_canary.py', 'benchmarks/live_light.py', 'requirements-live.txt', 'web/control.*', 'tests/test_director.py']
 permissions:
   contents: read
 jobs:
@@ -20,6 +20,10 @@ jobs:
         run: |
           python -m pip install -q -r requirements.txt -r requirements-dev.txt
           python -m pytest -q --tb=short -rs
+      - name: Exercise light Linux mode and a pool reconnection
+        run: |
+          python -m pip install -q -r requirements-live.txt
+          python -m benchmarks.live_light
   live:
     strategy:
       fail-fast: false

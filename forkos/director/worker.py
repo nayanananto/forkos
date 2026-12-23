@@ -6,6 +6,7 @@ import os
 import random
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from collections import OrderedDict, deque
@@ -119,23 +120,36 @@ class Services:
         self.encoder = self.reader = self.driver = self.server = self.client = (
             self.pool
         ) = None
-        self.dropped = 0
         self.inventory = discover()
+        self.light = "--light" in sys.argv
+        self.scale = 100 if self.light else 1000
+        self.resolution = "480x270" if self.light else "960x540"
+        self.inventory.update(
+            light=self.light, resolution=self.resolution, rows=self.scale * 800
+        )
         self.sent = 0
         self.queries = 0
 
     async def start(self, db):
-        self.pool = await asyncpg.create_pool(
-            **db, min_size=8, max_size=8, command_timeout=4
-        )
         self.backends = []
+        self.postmaster = int(
+            (Path(db["host"]) / "db" / "postmaster.pid").read_text().splitlines()[0]
+        )
+
+        async def connected(link):
+            # asyncpg can retire backends after a timeout. Track the replacements.
+            self.backends[:] = [p for p in self.backends if p.is_running()]
+            self.backends.append(psutil.Process(link.get_server_pid()))
+
+        self.pool = await asyncpg.create_pool(
+            **db, min_size=8, max_size=8, command_timeout=15, init=connected
+        )
         async with contextlib.AsyncExitStack() as opened:
             for _ in range(8):
                 link = await opened.enter_async_context(self.pool.acquire())
-                self.backends.append(psutil.Process(link.get_server_pid()))
             await link.execute(
-                """CREATE TABLE sales(id integer PRIMARY KEY,value integer NOT NULL);
-                INSERT INTO sales SELECT i,i FROM generate_series(1,800000) i; ANALYZE sales""",
+                f"""CREATE TABLE sales(id integer PRIMARY KEY,value integer NOT NULL);
+                INSERT INTO sales SELECT i,i FROM generate_series(1,{self.scale * 800}) i; ANALYZE sales""",
                 timeout=60,
             )
             self.inventory["postgres"] = str(link.get_server_version().major)
@@ -160,7 +174,8 @@ class Services:
             return web.json_response([self.cache[key], True, 0])
         start = now()
         async with self.slots:
-            val = await self.pool.fetchval(SQL, 1 + key * 1000, 1 + key * 1000 + 40000)
+            lo = 1 + key * self.scale
+            val = await self.pool.fetchval(SQL, lo, lo + 40 * self.scale)
             self.queries += 1
         if self.cfg["cache"]:
             self.cache[key] = val
@@ -173,7 +188,8 @@ class Services:
             async with self.client.get(self.url + str(key)) as reply:
                 reply.raise_for_status()
                 val, hit, sql = await reply.json()
-                if val != 40000 * (2 * (1 + key * 1000) + 39999) // 2:
+                n = 40 * self.scale
+                if val != n * (2 * (1 + key * self.scale) + n - 1) // 2:
                     raise ValueError("incorrect range total")
                 row = (now() - due, hit, sql, 0)
         except (TimeoutError, ClientError, ValueError, OSError):
@@ -197,7 +213,8 @@ class Services:
                 task.add_done_callback(self.inflight.discard)
             else:
                 self.results.append((4.0, False, 0, 1))
-            deadline = max(deadline + 1 / (110 if burst else 18), now() - 0.04)
+            rate = (42 if burst else 10) if self.light else (110 if burst else 18)
+            deadline = max(deadline + 1 / rate, now() - 0.04)
             await asyncio.sleep(max(0, deadline - now()))
 
     async def video(self, cfg):
@@ -219,7 +236,7 @@ class Services:
             "-f",
             "lavfi",
             "-i",
-            "testsrc2=size=960x540:rate=30",
+            f"testsrc2=size={self.resolution}:rate=30",
             "-filter_threads",
             "1",
             "-c:v",
@@ -333,6 +350,20 @@ class Services:
         }
 
     async def measure(self):
+        for attempt in range(3):
+            try:
+                return await self.window()
+            except psutil.NoSuchProcess as exc:
+                if attempt == 2 or not any(
+                    p.pid == exc.pid for p in self.current_backends
+                ):
+                    raise
+                # Discard the incomplete interval. Don't mix CPU counters across PIDs.
+                await asyncio.sleep(0.1)
+        raise RuntimeError("No complete measurement window")
+
+    async def window(self):
+        self.current_backends = [p for p in self.backends if p.is_running()]
         if (
             self.driver.done()
             or self.reader.done()
@@ -341,7 +372,7 @@ class Services:
             raise RuntimeError("workload stopped")
         groups = {
             "api": [psutil.Process()],
-            "postgres": self.backends,
+            "postgres": self.current_backends,
             "video": [psutil.Process(self.encoder.pid)],
             "extra": [psutil.Process(p.pid) for p in self.bg],
         }
@@ -387,7 +418,7 @@ class Services:
             "pids": {
                 "video": self.encoder.pid,
                 "api": os.getpid(),
-                "postgres": self.backends[0].pid,
+                "postgres": self.postmaster,
             },
             "totals": {"requests": self.sent, "queries": self.queries},
             "duration": round(duration, 3),
@@ -467,7 +498,8 @@ def control_reference() -> dict:
         ]
     )
     docs.update(
-        pace="FFmpeg input frame pacing ceiling in frames per second (fps)",
+        pace="FFmpeg -readrate. The synthetic input is paced at this many frames per second, independent of x264 speed.",
+        resolution=lab.resolution,
         preset="FFmpeg x264 preset",
         cpu_pct="Total workload CPU time as a percent of all online logical processors.",
         sql_ms="95th percentile time from a cache miss to the SQL result, including queue time.",

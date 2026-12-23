@@ -1,0 +1,4 @@
+-r requirements.txt
+asyncpg>=0.31,<1
+aiohttp>=3.12,<4
+imageio-ffmpeg==0.6.0
