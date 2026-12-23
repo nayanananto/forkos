@@ -1,0 +1,358 @@
+"""Single-writer supervisor. Every asynchronous proposal is scoped to a policy revision."""
+import asyncio
+from collections import deque
+from contextlib import asynccontextmanager, suppress
+import json
+import logging
+from pathlib import Path
+import sys
+import time
+import uuid
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from .controls import BASE, LOADS, SPACE, legal
+from .feedback import assess, next_config, reason
+from .policy import initial, policy, read_request, PROFILES
+
+LOG=logging.getLogger(__name__)
+ROOT=Path(__file__).resolve().parents[2]
+
+
+@asynccontextmanager
+async def local_tools(distro):
+    if distro:
+        cmd="wsl.exe"
+        args=["-d",distro,"--","bash","-lc",
+              "exec ~/.local/share/forkos-live/venv/bin/python -B -m forkos.director.worker"]
+    else:
+        cmd=sys.executable
+        args=["-B","-m","forkos.director.worker"]
+    spec=StdioServerParameters(command=cmd,args=args,cwd=str(ROOT))
+    async with stdio_client(spec) as (reader,writer),ClientSession(reader,writer) as client:
+        await asyncio.wait_for(client.initialize(),120)
+        async def call(tool,**kw):
+            reply=await asyncio.wait_for(client.call_tool(tool,kw),35)
+            if reply.isError:
+                raise RuntimeError("Linux rejected "+tool)
+            return json.loads(reply.content[0].text)
+        try:
+            yield call
+        finally:
+            with suppress(Exception):
+                await call("close_lab")
+
+
+class Director:
+    def __init__(self,model,path,distro=None,factory=local_tools):
+        self.model=model
+        self.path=Path(path)
+        self.factory=factory
+        self.distro=distro
+        self.task=None
+        self.run_id=None
+        self.stage="offline"
+        self.history=deque(maxlen=90)
+        self.events=deque(maxlen=150)
+        self.memory=deque(maxlen=12)
+        self.profiles={}
+        self.revision=0
+        self.mode="normal"
+        self.policy=policy("balanced")
+        self.cfg=BASE
+        self.inventory={}
+        self.review=False
+        self.pending=None
+        self.intent_lock=asyncio.Lock()
+        self.counter=0
+        self.owner="traditional"
+        self.health="idle"
+        self.until=0
+        self.active=0
+        self.stopping=False
+
+    def record(self,kind,**data):
+        if self.run_id:
+            with (self.path/(self.run_id+".jsonl")).open("a",encoding="utf8") as f:
+                print(json.dumps(dict(time=time.time(),revision=self.revision,kind=kind,**data),
+                                 ensure_ascii=False),file=f)
+
+    def event(self,source,title,note,**detail):
+        self.counter+=1
+        item=dict(id=self.counter,time=time.time(),revision=self.revision,source=source,
+                  title=title,note=note,detail=detail)
+        self.events.append(item)
+        self.record("event",event=item)
+
+    def view(self):
+        return dict(session=self.run_id,stage=self.stage,model=self.model.name,active=self.active,
+            health=self.health,revision=self.revision,priority=self.policy,config=self.cfg,
+            load=self.mode,inventory=self.inventory,owner=self.owner,history=list(self.history),
+            events=list(self.events),pressure_seconds=max(0,round(self.until-time.monotonic())),
+            review=self.review,profiles=len(self.profiles))
+
+    def start(self):
+        if self.task and not self.task.done():
+            raise ValueError("A session is already running.")
+        self.path.mkdir(parents=True,exist_ok=True)
+        self.run_id=uuid.uuid4().hex
+        self.events.clear()
+        self.history.clear()
+        self.memory.clear()
+        self.profiles.clear()
+        self.inventory={}
+        self.cfg=BASE
+        self.mode="normal"
+        self.until=0
+        self.policy=policy("balanced")
+        self.active=0
+        self.revision+=1
+        self.stopping=False
+        self.review=False
+        self.stage="starting"
+        self.health="warming"
+        self.owner="traditional"
+        self.event("system","Starting Linux services","Creating a private database and starting HTTP and FFmpeg.")
+        self.task=asyncio.create_task(self.run())
+
+    async def stop(self,wait=False):
+        if self.task and not self.task.done():
+            self.stopping=True
+            self.stage="stopping"
+            self.revision+=1
+            self.invalidate()
+            if wait:
+                await self.task
+
+    def invalidate(self):
+        if self.pending:
+            self.pending.cancel()
+            self.pending=None
+            self.event("llm","Review cancelled","A newer request superseded this review.")
+        self.review=False
+        self.owner="traditional"
+
+    def ready(self):
+        if self.stage!="running":
+            raise ValueError("Wait for the Linux session to start.")
+
+    def change(self,p,mode):
+        self.ready()
+        if mode not in LOADS or (mode=="compression" and not self.inventory.get("gzip")):
+            raise ValueError("This load is unavailable.")
+        self.revision+=1
+        self.invalidate()
+        self.policy,self.mode=p,mode
+        self.health="switching"
+
+    async def instruct(self,text):
+        self.ready()
+        if self.intent_lock.locked():
+            raise ValueError("A priority request is already being read.")
+        async with self.intent_lock:
+            name,limits=read_request(text,self.policy)
+            source="local parser"
+            rev=self.revision
+            if not name:
+                source="LLM language parser"
+                self.event("policy","Reading priority","The local model is interpreting the request.")
+                try:
+                    name=await self.model.intent(text)
+                except Exception:
+                    raise ValueError("Model unavailable. Name one priority, such as API, video or balanced.")
+                if rev!=self.revision:
+                    raise ValueError("Request superseded. Check the active policy.")
+                if name not in PROFILES:
+                    raise ValueError("Name a single primary goal or choose balanced.")
+            p=policy(name,limits)
+            self.change(p,self.mode)
+            self.event("policy","Priority changed",text,parser=source,policy=p)
+            return p
+
+    def inject(self,mode):
+        self.change(self.policy,mode)
+        self.until=0 if mode=="normal" else time.monotonic()+90
+        self.event("load","Workload changed",mode.title()+(" for 90 seconds." if self.until else " traffic restored."))
+
+    def ask(self):
+        self.ready()
+        if self.review or self.pending or self.owner=="llm":
+            raise ValueError("A model review is already in progress.")
+        self.review=True
+        self.event("operator","Review requested","Inspect the next complete telemetry window.")
+
+    def key(self):
+        return self.mode,self.policy["priority"],tuple(sorted(self.policy["limits"].items()))
+
+    def fresh(self):
+        self.trials=[]
+        self.attempts=0
+        self.good=0
+        self.bad=0
+        self.consulted=False
+        self.fallback=None
+        self.lost=0
+        self.verified=None
+        self.owner="traditional"
+
+    async def apply(self,config,actor,why):
+        if not legal(config):
+            raise ValueError("unrecognized command")
+        before=self.cfg
+        revision=self.active
+        reply=await self.call("apply_limits",config=config,load=self.mode)
+        if reply["config"]!=config:
+            raise RuntimeError("configuration mismatch")
+        self.cfg=config.copy()
+        self.epoch=reply["epoch"]
+        if revision!=self.revision:
+            self.record("superseded",old_revision=revision,readback=reply)
+            return
+        self.owner=actor
+        self.health="verifying"
+        self.good=self.bad=0
+        delta={k:[before[k],v] for k,v in config.items() if before[k]!=v}
+        self.event(actor,"Settings applied" if delta else "Profile applied",why,
+                   changes=delta,readback=reply,tool="apply_limits")
+
+    def consult(self,manual):
+        self.review=False
+        self.consulted=True
+        self.owner="llm"
+        self.health="reviewing"
+        self.event("llm","LLM intervention","Operator review." if manual else
+                   "Feedback has not resolved "+reason(self.trials[-1]["failed"])+".",
+                   model=self.model.name,automatic=not manual)
+        context=dict(policy=self.policy,trials=list(self.trials[-5:]),previous=list(self.memory)[-2:],
+                     docs=self.docs)
+        self.record("review",context=context)
+        self.pending=asyncio.create_task(self.model.plan(**context))
+        self.request_rev=self.active
+
+    async def resolve(self):
+        task,self.pending=self.pending,None
+        if self.request_rev!=self.revision:
+            return
+        self.owner="traditional"
+        try:
+            result=task.result()
+            if not legal(result["config"]) or result["decision"] not in ("hold","try"):
+                raise ValueError("unrecognized proposal")
+        except Exception as exc:
+            self.event("llm","Model unavailable","Keeping numerical feedback active. Check Ollama and the model.",
+                       error=type(exc).__name__)
+            self.health="limited" if self.trials[-1]["failed"] else "verifying"
+            return
+        self.event("llm","Model returned",result["observation"],proposal=result)
+        latest=self.trials[-1]
+        candidate=result["config"]
+        if (not latest["failed"] or result["decision"]=="hold"
+                or any(r["config"]==candidate for r in self.trials)
+                or self.policy["limits"]["min_fps"]>max(SPACE["pace"])):
+            self.event("traditional","No trial needed","Already healthy, unchanged, out of range or no new action proposed.")
+            self.health="limited" if latest["failed"] else "verifying"
+            return
+        self.fallback=(self.cfg,latest["loss"])
+        await self.apply(candidate,"llm","Testing the bounded model proposal.")
+
+    async def tick(self,row):
+        if row["epoch"]!=self.epoch or row["config"]!=self.cfg or row["load"]!=self.mode:
+            raise RuntimeError("stale Linux snapshot")
+        m=row["metrics"]
+        failed,loss=assess(m,self.policy)
+        sample=dict(time=time.time(),owner=self.owner,revision=self.active,limits=self.policy["limits"],
+                    failed=failed,loss=loss,**row)
+        self.history.append(sample)
+        self.record("measurement",sample=sample)
+        trial=dict(config=self.cfg,metrics=m,failed=failed,loss=loss)
+        self.trials=(self.trials+[trial])[-8:]
+        self.good=0 if failed else self.good+1
+        self.bad=self.bad+1 if failed else 0
+        if self.pending:
+            if self.pending.done():
+                await self.resolve()
+            return
+        if self.review:
+            self.consult(True)
+            return
+        if not failed:
+            if self.good>=2 and self.health!="stable":
+                self.event(self.owner,"Verified","Two consecutive windows met every target.",metrics=m,
+                           config=self.cfg)
+                self.health="stable"
+                self.profiles[self.key()]=self.cfg
+                self.verified=self.cfg
+                self.memory.append(trial)
+                self.owner="traditional"
+                self.attempts=0
+                self.consulted=False
+                self.fallback=None
+                self.trials=[trial]
+            elif self.health!="stable":
+                self.health="verifying"
+            return
+        if self.bad==1:
+            self.event(self.owner,"Limit missed",reason(failed)+" outside target. Checking the next window.",
+                       metrics=m,limits=self.policy["limits"])
+            self.health="checking"
+            return
+        self.profiles.pop(self.key(),None)
+        if self.fallback:
+            restore,previous=self.fallback
+            self.fallback=None
+            self.memory.append(trial)
+            self.event("llm","Trial rejected","The proposal missed the targets twice.",loss=loss,previous=previous)
+            await self.apply(restore,"traditional","Rollback to the pre-intervention settings.")
+            return
+        if self.attempts<2:
+            choice=next_config(self.trials,self.policy,self.mode)
+            if choice:
+                self.attempts+=1
+                await self.apply(choice,"traditional","Feedback correction for "+reason(failed)+".")
+                return
+        if not self.consulted:
+            self.consult(False)
+            return
+        best=min(self.trials,key=lambda r:r["loss"])
+        if self.health!="limited":
+            self.event("traditional","Limits unresolved","No verified solution. Monitoring the best observed profile.",
+                       gaps=failed)
+            if best["config"]!=self.cfg and best["loss"]<loss:
+                await self.apply(best["config"],"traditional","Restore the lowest measured violation.")
+        self.health="limited"
+
+    async def run(self):
+        try:
+            async with self.factory(self.distro) as call:
+                self.call=call
+                self.inventory=await call("inventory")
+                self.docs=await call("control_reference")
+                if self.stopping:
+                    return
+                self.stage="running"
+                self.event("system","Linux connected","FFmpeg, PostgreSQL and HTTP are live.",inventory=self.inventory)
+                while not self.stopping:
+                    if self.until and time.monotonic()>=self.until:
+                        self.inject("normal")
+                    if self.active!=self.revision:
+                        self.active=self.revision
+                        self.fresh()
+                        cached=self.profiles.get(self.key())
+                        await self.apply(cached or initial(self.policy,self.mode),"traditional",
+                                         "Recheck a verified profile." if cached else "Initialize the requested policy.")
+                        continue
+                    row=await call("sample_services")
+                    if self.active==self.revision and not self.stopping:
+                        await self.tick(row)
+        except Exception:
+            LOG.exception("Live service session failed")
+            self.stage="error"
+            self.event("system","Linux unavailable","Check the live worker setup and start again.")
+        finally:
+            self.invalidate()
+            self.until=0
+            if self.stage!="error":
+                self.stage="offline"
+                self.health="idle"
+                self.event("system","Session stopped","Linux demo workers closed.")
