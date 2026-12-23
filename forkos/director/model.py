@@ -6,8 +6,8 @@ import sys
 import httpx
 import psutil
 
-from .controls import SPACE, legal
 from .policy import PROFILES
+from .review import evidence, options
 
 
 def object_schema(properties):
@@ -91,63 +91,44 @@ class LocalModel:
         return result["priority"]
 
     async def plan(self, policy, trials, previous, docs):
-        current = trials[-1]["config"]
-        choices = {"hold": current}
-        for field, values in SPACE.items():
-            if field == "compression" and docs.get("load") != "compression":
-                continue
-            for value in values:
-                trial = {**current, field: value}
-                if any(trial == t["config"] for t in trials):
-                    continue
-                label = "input_ceiling_fps" if field == "pace" else field
-                choices[f"{label}={value}"] = trial
+        choices = options(trials, docs.get("load", "normal"))
+        prompt = evidence(policy, trials, previous, docs, choices)
+        allowed = {"type": "string", "enum": list(choices)}
         props = {
-            "action": {"type": "string", "enum": list(choices)},
-            "observation": {"type": "string", "maxLength": 200},
-        }
-
-        def describe(t):
-            return {
-                **t,
-                "config": {
-                    ("input_ceiling_fps" if k == "pace" else k): v
-                    for k, v in t["config"].items()
-                },
-            }
-
-        prompt = {
-            "policy": policy,
-            "reference": {
-                ("input_ceiling_fps" if k == "pace" else k): v for k, v in docs.items()
-            },
-            "history": [describe(t) for t in previous],
-            "observations": [describe(t) for t in trials],
-            "available_actions": list(choices),
+            "observation": {"type": "string", "maxLength": 165},
+            "action": allowed,
+            "second": allowed,
+            "third": allowed,
         }
         response = await self.complete(
-            "You operate a live Linux workload. Compare the latest measured values against the requested "
-            "limits. Give one short factual observation with units. Inspect available_actions. "
-            "Select the single most promising untried action for a reversible experiment. Use hold if "
-            "the goals are met or no useful action remains. The supervisor will measure the result. "
-            "Never report success in advance. Output JSON only.",
+            "Review this live Linux workload. Compare measured values, resource headroom and "
+            "the documented behavior of controls against all limits. State a short factual observation "
+            "with numbers. Rank up to three DISTINCT experiments from available_actions. "
+            "Each is an independent change from now, not a sequence. Prefer a change that could "
+            "meet all limits alone. Use hold for unused ranks. Choose hold first when healthy "
+            "or no experiment is worthwhile. Do not claim success before measurement.",
             prompt,
             object_schema(props),
         )
-        action = response["action"]
         note = response["observation"]
-        if (
-            not isinstance(action, str)
-            or action not in choices
-            or not legal(choices[action])
-            or not isinstance(note, str)
-            or not note.strip()
-            or len(note) > 200
-        ):
-            raise ValueError("invalid response")
+        if not isinstance(note, str) or not note.strip() or len(note) > 165:
+            raise ValueError("invalid observation")
+        ranked = []
+        seen = set()
+        for key in ("action", "second", "third"):
+            action = response.get(key, "hold")
+            if not isinstance(action, str) or action not in choices:
+                raise ValueError("invalid action")
+            if action == "hold":
+                break
+            if action not in seen:
+                ranked.append({"action": action, "config": choices[action]})
+                seen.add(action)
         return {
-            "config": choices[action],
-            "decision": "hold" if action == "hold" else "try",
+            "config": choices[response["action"]],
+            "decision": "try" if ranked else "hold",
             "observation": note,
-            "action": action,
+            "action": response["action"],
+            "ranked": ranked,
+            "reference": list(prompt["manual"]),
         }

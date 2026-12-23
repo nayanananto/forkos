@@ -87,7 +87,7 @@ class Model:
         await self.gate.wait()
         if self.decision == "error":
             raise RuntimeError("offline")
-        cfg = dict(BASE, pace=180, cache=16)
+        cfg = dict(kw["trials"][-1]["config"], pace=180)
         if self.decision == "unsafe":
             cfg.update(nice=-10)
         return {
@@ -287,3 +287,67 @@ def test_single_control_schema_and_no_arbitrary_action():
 def test_wrong_units(bad):
     with pytest.raises(ValueError):
         read_request(bad, policy("balanced"))
+
+
+def test_screen_does_not_synthesize_an_action():
+    from forkos.director.review import screen
+
+    trials = [{"config": BASE}]
+    target = policy("api", {"min_fps": 105})
+    choices = [{"action": "threads=4", "config": dict(BASE, threads=4)}]
+    result, checks = screen(choices, trials, target, "normal")
+    assert result is None and "55 fps" in checks[0]["blocked"]
+    choices.extend(
+        [
+            {"action": "input_ceiling_fps=120", "config": dict(BASE, pace=120)},
+            {"action": "input_ceiling_fps=180", "config": dict(BASE, pace=180)},
+        ]
+    )
+    result, checks = screen(choices, trials, target, "normal")
+    assert result == choices[1]["config"] and checks[-1]["rank"] == 2
+    result, _ = screen(choices, trials, target, "normal", [choices[1]["config"]])
+    assert result == choices[2]["config"]
+
+
+def test_traditional_only_has_four_trials_and_no_inference(tmp_path):
+    async def run():
+        d = director(tmp_path)
+        d.strategy = "traditional"
+        with pytest.raises(ValueError, match="hybrid"):
+            d.ask()
+        for _ in range(16):
+            await sample(d)
+        assert d.attempts == 4 and not d.model.calls
+        assert d.health == "limited"
+
+    asyncio.run(run())
+
+
+def test_dashboard_never_applies_a_known_infeasible_trial(tmp_path):
+    async def run():
+        d = director(tmp_path)
+        d.policy = policy("video", {"min_fps": 155})
+
+        async def plan(**kw):
+            x = dict(d.cfg, threads=6)
+            return {
+                "config": x,
+                "decision": "try",
+                "observation": "Review",
+                "ranked": [
+                    {"action": "threads=6", "config": x},
+                    {
+                        "action": "input_ceiling_fps=180",
+                        "config": dict(d.cfg, pace=180),
+                    },
+                ],
+            }
+
+        d.model.plan = plan
+        d.ask()
+        await sample(d)
+        await sample(d)
+        assert d.applied == [dict(BASE, pace=180)]
+        assert any(e["title"] == "Proposal screened out" for e in d.events)
+
+    asyncio.run(run())

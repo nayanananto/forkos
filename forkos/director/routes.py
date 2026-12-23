@@ -56,7 +56,7 @@ def mount(app, folder, distro=None, model="qwen2.5:3b"):
             raise HTTPException(403, "Use the local dashboard.")
         try:
             if command == "start":
-                lab.start()
+                lab.start(body.value or "hybrid")
             elif command == "stop":
                 await lab.stop()
             elif command == "priority":

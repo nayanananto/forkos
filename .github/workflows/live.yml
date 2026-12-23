@@ -2,7 +2,7 @@ name: Live policy handoff
 on:
   push:
     branches: [feature/live-priorities]
-    paths: ['.github/workflows/live.yml', 'forkos/director/**', 'benchmarks/live_canary.py', 'benchmarks/live_light.py', 'requirements-live.txt', 'web/control.*', 'tests/test_director.py']
+    paths: ['benchmarks/live_pair.py', '.github/workflows/live.yml', 'forkos/director/**', 'benchmarks/live_canary.py', 'benchmarks/live_light.py', 'requirements-live.txt', 'web/control.*', 'tests/test_director.py']
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,7 @@ jobs:
           python-version: '3.12'
       - name: Run application tests on a clean runner
         run: |
-          python -m pip install -q -r requirements.txt -r requirements-dev.txt
+          python -m pip install -q -r requirements.txt -r requirements-dev.txt numpy
           python -m pytest -q --tb=short -rs
       - name: Exercise light Linux mode and a pool reconnection
         run: |
@@ -62,6 +62,13 @@ jobs:
           server=$!
           trap 'kill "$server" || true; wait "$server" || true' EXIT
           python -m benchmarks.live_canary --browser
+          mkdir -p results/main
+          mv results/*.jsonl results/main/
+          if [[ '${{ matrix.replicate }}' == 2 ]]; then
+            python -m benchmarks.live_pair --reverse
+          else
+            python -m benchmarks.live_pair
+          fi
           if pgrep -af '[/]postgres -D /tmp/forkos-|[/]ffmpeg[^ ]* -nostdin -loglevel error -stats_period'; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()

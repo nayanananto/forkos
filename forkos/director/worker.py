@@ -497,7 +497,20 @@ def control_reference() -> dict:
             "sql_ms",
         ]
     )
+    ffhelp = subprocess.run(
+        [FF, "-hide_banner", "-h", "full"],
+        capture_output=True,
+        check=True,
+        timeout=10,
+        text=True,
+        errors="replace",
+    ).stdout
     docs.update(
+        readrate_help=[
+            line.strip()[:180]
+            for line in ffhelp.splitlines()
+            if line.strip().startswith("-readrate ")
+        ][:1],
         pace="FFmpeg -readrate. The synthetic input is paced at this many frames per second, independent of x264 speed.",
         resolution=lab.resolution,
         preset="FFmpeg x264 preset",

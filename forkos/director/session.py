@@ -18,6 +18,7 @@ from mcp.client.stdio import stdio_client
 from .controls import BASE, LOADS, SPACE, legal
 from .feedback import assess, next_config, reason
 from .policy import PROFILES, initial, policy, read_request
+from .review import screen
 
 LOG = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,6 +71,7 @@ class Director:
         self.path = Path(path)
         self.factory = factory
         self.distro = distro
+        self.strategy = "hybrid"
         self.task = None
         self.run_id = None
         self.stage = "offline"
@@ -121,6 +123,7 @@ class Director:
 
     def view(self):
         return {
+            "strategy": self.strategy,
             "session": self.run_id,
             "stage": self.stage,
             "model": self.model.name,
@@ -139,9 +142,12 @@ class Director:
             "profiles": len(self.profiles),
         }
 
-    def start(self):
+    def start(self, strategy="hybrid"):
+        if strategy not in ("hybrid", "traditional"):
+            raise ValueError("Choose hybrid or traditional control.")
         if self.task and not self.task.done():
             raise ValueError("A session is already running.")
+        self.strategy = strategy
         self.path.mkdir(parents=True, exist_ok=True)
         self.run_id = uuid.uuid4().hex
         self.events.clear()
@@ -178,6 +184,8 @@ class Director:
 
     def invalidate(self):
         if self.pending:
+            if self.pending.done() and not self.pending.cancelled():
+                self.pending.exception()
             self.pending.cancel()
             self.pending = None
             self.event(
@@ -249,8 +257,12 @@ class Director:
 
     def ask(self):
         self.ready()
+        if self.strategy == "traditional":
+            raise ValueError("Start a hybrid session for model review.")
         if self.review or self.pending or self.owner == "llm":
             raise ValueError("A model review is already in progress.")
+        if self.active == self.revision and self.attempts + self.model_trials >= 4:
+            raise ValueError("Trial budget reached. Set a new priority or workload.")
         self.review = True
         self.event(
             "operator",
@@ -268,6 +280,7 @@ class Director:
     def fresh(self):
         self.trials = []
         self.attempts = 0
+        self.model_trials = 0
         self.good = 0
         self.bad = 0
         self.consulted = False
@@ -303,6 +316,7 @@ class Director:
         )
 
     def consult(self, manual):
+        self.review_start = time.monotonic()
         self.review = False
         self.consulted = True
         self.exhausted = False
@@ -320,7 +334,9 @@ class Director:
         context = {
             "policy": self.policy,
             "trials": list(self.trials[-5:]),
-            "previous": list(self.memory)[-2:],
+            "previous": [item for item in self.memory if item.get("load") == self.mode][
+                -2:
+            ],
             "docs": {**self.docs, "load": self.mode},
         }
         self.record("review", context=context)
@@ -334,7 +350,22 @@ class Director:
         self.owner = "traditional"
         try:
             result = task.result()
-            if not legal(result["config"]) or result["decision"] not in ("hold", "try"):
+            if (
+                not legal(result["config"])
+                or result["decision"] not in ("hold", "try")
+                or not isinstance(result.get("observation"), str)
+            ):
+                raise ValueError("unrecognized proposal")
+            if "ranked" in result and (
+                not isinstance(result["ranked"], list)
+                or len(result["ranked"]) > 3
+                or not all(
+                    isinstance(x, dict)
+                    and legal(x.get("config"))
+                    and isinstance(x.get("action"), str)
+                    for x in result["ranked"]
+                )
+            ):
                 raise ValueError("unrecognized proposal")
         except (
             httpx.HTTPError,
@@ -357,24 +388,50 @@ class Director:
             )
             self.health = "checking" if self.trials[-1]["failed"] else "verifying"
             return
-        self.event("llm", "Model returned", result["observation"], proposal=result)
+        self.event(
+            "llm",
+            "Model returned",
+            result["observation"],
+            proposal=result,
+            seconds=round(time.monotonic() - self.review_start, 2),
+        )
         latest = self.trials[-1]
-        candidate = result["config"]
         skip = None
         if not latest["failed"]:
-            skip = "The latest sample meets the targets."
+            skip = "The latest sample meets every target."
         elif self.policy["limits"]["min_fps"] > max(SPACE["pace"]):
             skip = f"This encoder is capped at {max(SPACE['pace'])} fps. Lower the FPS target."
         elif result["decision"] == "hold":
             skip = "The model requested no change."
-        elif any(r["config"] == candidate for r in self.trials):
-            skip = "This proposal repeats a measured configuration."
+        else:
+            candidate, checks = screen(
+                result.get("ranked", [result]),
+                self.trials,
+                self.policy,
+                self.mode,
+                self.rejected,
+            )
+            for item in checks:
+                if item["blocked"]:
+                    self.event(
+                        "system",
+                        "Proposal screened out",
+                        item["action"] + " · " + item["blocked"],
+                        **item,
+                    )
+            if candidate is None:
+                skip = "No proposed change passed the preflight checks."
         if skip:
             self.event("traditional", "No trial needed", skip)
             self.health = "checking" if latest["failed"] else "verifying"
             return
         self.fallback = (self.cfg, latest["loss"])
-        await self.apply(candidate, "llm", "Testing the bounded model proposal.")
+        self.model_trials += 1
+        await self.apply(
+            candidate,
+            "llm",
+            f"Testing model choice {checks[-1]['rank']} · {checks[-1]['action']}.",
+        )
 
     async def tick(self, row):
         if (
@@ -411,7 +468,7 @@ class Director:
             if self.pending.done():
                 await self.resolve()
             return
-        if self.review:
+        if self.review and self.attempts + self.model_trials < 4:
             self.consult(True)
             return
         if not failed:
@@ -426,10 +483,11 @@ class Director:
                 self.health = "stable"
                 self.profiles[self.key()] = self.cfg
                 self.exhausted = False
-                self.memory.append(trial)
+                self.memory.append({**trial, "policy": self.policy, "load": self.mode})
                 self.rejected = []
                 self.owner = "traditional"
                 self.attempts = 0
+                self.model_trials = 0
                 self.consulted = False
                 self.fallback = None
                 self.trials = [trial]
@@ -453,7 +511,7 @@ class Director:
         if self.fallback:
             restore, previous = self.fallback
             self.fallback = None
-            self.memory.append(trial)
+            self.memory.append({**trial, "policy": self.policy, "load": self.mode})
             self.rejected.append(self.cfg)
             self.event(
                 "llm",
@@ -466,11 +524,13 @@ class Director:
                 restore, "traditional", "Rollback to the pre-intervention settings."
             )
             return
-        # A declined or rejected intervention should not strand a feasible workload.
-        # Allow one extra feedback step after a review. Never recycle rejected settings.
-        budget = 2 + int(
-            self.consulted and self.policy["limits"]["min_fps"] <= max(SPACE["pace"])
-        )
+        # Both strategies have four corrective experiments, including tested model changes.
+        # Impossible input ceilings retain the two-step diagnostic budget.
+        budget = 2
+        if (self.consulted or self.strategy == "traditional") and self.policy["limits"][
+            "min_fps"
+        ] <= max(SPACE["pace"]):
+            budget = 4 - self.model_trials
         if self.attempts < budget:
             choice = next_config(self.trials, self.policy, self.mode, self.rejected)
             if choice:
@@ -481,7 +541,7 @@ class Director:
                     "Feedback correction for " + reason(failed) + ".",
                 )
                 return
-        if not self.consulted:
+        if self.strategy == "hybrid" and not self.consulted:
             self.consult(False)
             return
         self.exhausted = True

@@ -1,0 +1,96 @@
+"""Model-facing evidence and auditable screening of independent proposals."""
+
+from .controls import SPACE, legal
+
+LABEL = {"pace": "input_ceiling_fps"}
+LABELS = {k: LABEL.get(k, k) for k in SPACE}
+
+
+def options(trials, load):
+    current = trials[-1]["config"]
+    choices = {"hold": current}
+    for k, values in SPACE.items():
+        if k == "compression" and load != "compression":
+            continue
+        for v in values:
+            cfg = {**current, k: v}
+            if not any(t["config"] == cfg for t in trials):
+                choices[f"{LABELS[k]}={v}"] = cfg
+    return choices
+
+
+def evidence(policy, trials, previous, docs, choices):
+    """Preserve units and control semantics. Prior episodes have their own goals."""
+
+    def summarize(t):
+        metrics = t.get("metrics", {})
+        return {
+            "settings": {LABELS[k]: v for k, v in t["config"].items()},
+            "measured": {
+                k: metrics[k]
+                for k in (
+                    "fps",
+                    "p95_ms",
+                    "cpu_pct",
+                    "pss_mib",
+                    "errors",
+                    "sql_ms",
+                    "rps",
+                )
+                if k in metrics
+            },
+        }
+
+    load = docs.get("load", "normal")
+    current = trials[-1]
+    controls = [k for k in SPACE if k != "compression" or load == "compression"]
+    # Filter the local MCP reference by attached controls and relevant metrics.
+    keys = controls + ["cores", "resolution"]
+    if "max_p95_ms" in current.get("failed", []):
+        keys.extend(["p95_ms", "sql_ms"])
+    if "max_pss_mib" in current.get("failed", []):
+        keys.append("pss_mib")
+    if load == "compression":
+        keys.append("load_help")
+    if "min_fps" in current.get("failed", []):
+        keys.extend(["fps", "readrate_help"])
+    return {
+        "goal": policy,
+        "load": load,
+        "manual": {LABELS.get(k, k): docs[k] for k in keys if k in docs},
+        "experience": [
+            {**summarize(t), "goal": t.get("policy"), "load": t.get("load")}
+            for t in previous[-2:]
+        ],
+        "observations": [summarize(t) for t in trials[:-1]],
+        "now": summarize(current),
+        "outside_limits": current.get("failed", []),
+        "available_actions": list(choices),
+    }
+
+
+def screen(proposals, trials, policy, load, rejected=()):
+    """Check in model order. Never invent a replacement action or reorder the list."""
+    checks = []
+    selected = None
+    current = trials[-1]["config"]
+    for index, p in enumerate(proposals):
+        cfg = p["config"]
+        if not legal(cfg):
+            raise ValueError("invalid setting")
+        changed = [k for k in current if cfg[k] != current[k]]
+        reason = None
+        if cfg in rejected or any(t["config"] == cfg for t in trials):
+            reason = "This configuration has already been measured."
+        elif len(changed) != 1 or ("compression" in changed and load != "compression"):
+            reason = "Only one active setting can change per trial."
+        elif cfg["pace"] < policy["limits"]["min_fps"]:
+            reason = f"The video input would be capped at {cfg['pace']} fps, below the requested {policy['limits']['min_fps']} fps."
+        if not reason:
+            selected = cfg
+        checks.append(
+            {"rank": index + 1, "action": p.get("action", "trial"), "blocked": reason}
+        )
+        if selected:
+            break
+    return selected, checks
