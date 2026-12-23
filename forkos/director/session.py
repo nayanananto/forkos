@@ -33,7 +33,7 @@ async def local_tools(distro):
     async with stdio_client(spec) as (reader,writer),ClientSession(reader,writer) as client:
         await asyncio.wait_for(client.initialize(),120)
         async def call(tool,**kw):
-            reply=await asyncio.wait_for(client.call_tool(tool,kw),35)
+            reply=await asyncio.wait_for(client.call_tool(tool,kw),90 if tool=="sample_services" else 45)
             if reply.isError:
                 raise RuntimeError("Linux rejected "+tool)
             return json.loads(reply.content[0].text)
@@ -193,7 +193,7 @@ class Director:
         self.consulted=False
         self.fallback=None
         self.lost=0
-        self.verified=None
+        self.exhausted=False
         self.owner="traditional"
 
     async def apply(self,config,actor,why):
@@ -219,6 +219,7 @@ class Director:
     def consult(self,manual):
         self.review=False
         self.consulted=True
+        self.exhausted=False
         self.owner="llm"
         self.health="reviewing"
         self.event("llm","LLM intervention","Operator review." if manual else
@@ -232,7 +233,7 @@ class Director:
 
     async def resolve(self):
         task,self.pending=self.pending,None
-        if self.request_rev!=self.revision:
+        if self.request_rev!=self.revision or self.stopping:
             return
         self.owner="traditional"
         try:
@@ -240,18 +241,25 @@ class Director:
             if not legal(result["config"]) or result["decision"] not in ("hold","try"):
                 raise ValueError("unrecognized proposal")
         except Exception as exc:
-            self.event("llm","Model unavailable","Keeping numerical feedback active. Check Ollama and the model.",
+            self.event("llm","Model unavailable",("Not enough free RAM to load the local model." if isinstance(exc,MemoryError) else "Check Ollama and the model response.")+" Traditional feedback continues.",
                        error=type(exc).__name__)
-            self.health="limited" if self.trials[-1]["failed"] else "verifying"
+            self.health="checking" if self.trials[-1]["failed"] else "verifying"
             return
         self.event("llm","Model returned",result["observation"],proposal=result)
         latest=self.trials[-1]
         candidate=result["config"]
-        if (not latest["failed"] or result["decision"]=="hold"
-                or any(r["config"]==candidate for r in self.trials)
-                or self.policy["limits"]["min_fps"]>max(SPACE["pace"])):
-            self.event("traditional","No trial needed","Already healthy, unchanged, out of range or no new action proposed.")
-            self.health="limited" if latest["failed"] else "verifying"
+        skip=None
+        if not latest["failed"]:
+            skip="The latest sample meets the targets."
+        elif self.policy["limits"]["min_fps"]>max(SPACE["pace"]):
+            skip=f'This encoder is capped at {max(SPACE["pace"])} fps. Lower the FPS target.'
+        elif result["decision"]=="hold":
+            skip="The model requested no change."
+        elif any(r["config"]==candidate for r in self.trials):
+            skip="This proposal repeats a measured configuration."
+        if skip:
+            self.event("traditional","No trial needed",skip)
+            self.health="checking" if latest["failed"] else "verifying"
             return
         self.fallback=(self.cfg,latest["loss"])
         await self.apply(candidate,"llm","Testing the bounded model proposal.")
@@ -266,6 +274,9 @@ class Director:
         self.history.append(sample)
         self.record("measurement",sample=sample)
         trial=dict(config=self.cfg,metrics=m,failed=failed,loss=loss)
+        # A new drift episode must not inherit scores from before the drift.
+        if failed and self.health=="stable":
+            self.trials=[]
         self.trials=(self.trials+[trial])[-8:]
         self.good=0 if failed else self.good+1
         self.bad=self.bad+1 if failed else 0
@@ -282,7 +293,7 @@ class Director:
                            config=self.cfg)
                 self.health="stable"
                 self.profiles[self.key()]=self.cfg
-                self.verified=self.cfg
+                self.exhausted=False
                 self.memory.append(trial)
                 self.owner="traditional"
                 self.attempts=0
@@ -291,6 +302,9 @@ class Director:
                 self.trials=[trial]
             elif self.health!="stable":
                 self.health="verifying"
+            return
+        if self.exhausted:
+            self.health="limited"
             return
         if self.bad==1:
             self.event(self.owner,"Limit missed",reason(failed)+" outside target. Checking the next window.",
@@ -302,6 +316,7 @@ class Director:
             restore,previous=self.fallback
             self.fallback=None
             self.memory.append(trial)
+            self.exhausted=True
             self.event("llm","Trial rejected","The proposal missed the targets twice.",loss=loss,previous=previous)
             await self.apply(restore,"traditional","Rollback to the pre-intervention settings.")
             return
@@ -314,6 +329,7 @@ class Director:
         if not self.consulted:
             self.consult(False)
             return
+        self.exhausted=True
         best=min(self.trials,key=lambda r:r["loss"])
         if self.health!="limited":
             self.event("traditional","Limits unresolved","No verified solution. Monitoring the best observed profile.",
@@ -348,6 +364,7 @@ class Director:
         except Exception:
             LOG.exception("Live service session failed")
             self.stage="error"
+            self.health="idle"
             self.event("system","Linux unavailable","Check the live worker setup and start again.")
         finally:
             self.invalidate()

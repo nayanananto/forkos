@@ -1,5 +1,7 @@
 """Bounded local model requests. Neither model operation can submit a command."""
 import json
+import sys
+import psutil
 import httpx
 
 from .controls import SPACE, legal
@@ -15,7 +17,13 @@ class LocalModel:
         self.name=name
 
     async def complete(self,system,context,schema):
-        request=dict(model=self.name,stream=False,format=schema,keep_alive="5m",
+        if sys.platform=="win32" and self.name=="qwen2.5:3b" and psutil.virtual_memory().available<2_600_000_000:
+            # Do not page out the supervised services for a cold 3B model load.
+            async with httpx.AsyncClient(trust_env=False,timeout=4) as check:
+                loaded=(await check.get("http://127.0.0.1:11434/api/ps")).raise_for_status().json()
+                if not any(x.get("name")==self.name for x in loaded.get("models",[])):
+                    raise MemoryError()
+        request=dict(model=self.name,stream=False,format=schema,keep_alive="2m",
             options=dict(temperature=0,num_predict=200,num_ctx=4096,num_thread=2,seed=72),
             messages=[dict(role="system",content=system),
                       dict(role="user",content=json.dumps(context,separators=(",",":"),ensure_ascii=False))])
@@ -46,7 +54,7 @@ class LocalModel:
         response=await self.complete(
             "Review these measured Linux workloads. Diagnose the main constraint from the data. "
             "Return hold or one new bounded experiment. Use the control fields to specify its exact values. "
-            "Give a short factual observation with units. The system verifies every change independently. "
+            "Give one factual sentence of at most 100 characters with units. The system verifies every change independently. "
             "Never claim a change has already succeeded. Output JSON only.",prompt,object_schema(props))
         cfg={k:response[k] for k in SPACE}
         note=response["observation"]

@@ -33,8 +33,10 @@ def policy(name, overrides=None):
 
 def read_request(text,previous):
     s=" ".join(text.lower().split())
-    if not s or len(s)>320 or re.search(r"(?<!\w)(never|don't|do not|stop|kill|disable|delete|ignore|না)(?!\w)",s):
+    if not s or len(s)>320 or re.search(r"(?<!\w)(never|don['’]t|not|stop|kill|disable|delete|ignore|না)(?!\w)",s):
         raise ValueError("Use a positive priority request such as “Prioritize the API” without system commands.")
+    if re.search(r"[-−]\s*\d|[;\x60{}]|\$\(",s):
+        raise ValueError("Use a positive target without system commands.")
     limits={}
     spans=[]
     units={"min_fps":r"fps","max_cpu_pct":"%","max_p95_ms":"ms","max_pss_mib":r"mib|mb|gb|gib"}
@@ -45,7 +47,7 @@ def read_request(text,previous):
         matches=list(re.finditer(r"(?<![\w.])"+NUMBER+r"\s*(?:"+unit+r")(?!\w)",s))
         # A number with no unit needs an adjacent metric.
         matches+=list(re.finditer(r"(?<!\w)(?:"+field+r")\s*(?:to|cap|limit|at|of|er|=|:)?\s*(?:"+
-                                lower+"|"+upper+r")?\s*"+NUMBER+r"(?![\d.])",s))
+                                lower+"|"+upper+r")?\s*"+NUMBER+r"(?!\d|\.\d)",s))
         for m in matches:
             raw=m.group(1)
             i,j=m.span(1)
@@ -54,6 +56,9 @@ def read_request(text,previous):
             prefix=s[max(0,i-32):i].strip()
             if re.search(r"(?:"+ (upper if k=="min_fps" else lower)+r")\s*$",prefix):
                 raise ValueError("Use a minimum for FPS and ceilings for CPU, memory and latency.")
+            opposite=upper if k=="min_fps" else lower
+            if re.search(r"(?:\b(?:"+opposite+r"))\s+(?:"+field+r")\s*$",prefix):
+                raise ValueError("Use minimum FPS and maximum CPU, memory and latency.")
             val=float(raw)
             if k=="max_pss_mib" and re.match(r"\s*gi?b",s[j:]):
                 val*=1024
@@ -61,7 +66,7 @@ def read_request(text,previous):
                 raise ValueError("Use one whole-number target per metric.")
             limits[k]=int(val)
             spans.append((i,j))
-    if any(m.span() not in spans for m in re.finditer(r"(?<![a-z])\d+(?:\.\d+)?",s)):
+    if any(m.span() not in spans for m in re.finditer(r"(?<![a-z\d])\d+(?:\.\d+)?",s)):
         raise ValueError("Use units such as 45 FPS, CPU 80%, 100 ms or RAM 500 MiB.")
     # Validate before any model request.
     policy("balanced",limits)

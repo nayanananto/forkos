@@ -87,6 +87,11 @@ def main():
         until("traffic",stable)
         act("load","normal")
         until("traffic cleared",stable)
+        for mode in ("cpu","combined"):
+            act("load",mode)
+            until(mode,lambda s:stable(s) and s["load"]==mode and s["history"][-1]["metrics"]["by_cpu"]["extra"]>0)
+        act("load","normal")
+        until("pressure cleared",stable)
         s=act("priority","My priority is video encoding. The web API is secondary.")
         assert s["priority"]["priority"]=="video"
         assert s["events"][-1]["detail"]["parser"]=="LLM language parser"
@@ -96,17 +101,26 @@ def main():
         until("gzip",lambda s:stable(s) and s["history"][-1]["metrics"]["by_cpu"]["extra"]>0)
         act("load","normal")
         until("gzip detached",stable)
+        # Give the model a live, in-domain stretch target. Measure either outcome.
+        test=act("priority","Prioritize video at 150 FPS")
+        version=test["revision"]
+        act("review")
+        def event(s,name):
+            return any(e["title"]==name and e["revision"]==version for e in s["events"])
+        until("manual review",lambda s:event(s,"LLM intervention") and s["owner"]=="llm")
+        until("proposal returned",lambda s:event(s,"Model returned"),185)
+        resolved=until("stretch outcome",lambda s:s["health"]=="limited" or stable(s))
+        assert resolved["owner"]=="traditional"
         # Intentionally infeasible. Trigger the same feedback and escalation as a real conflict.
         test=act("priority","Prioritize video at 600 fps")
         version=test["revision"]
-        def event(s,name):
-            return any(e["title"]==name and e["revision"]==version for e in s["events"])
         s=until("automatic escalation",lambda s:event(s,"LLM intervention"))
-        assert any(e["title"]=="LLM intervention" and e["detail"]["automatic"] for e in s["events"])
+        assert any(e["title"]=="LLM intervention" and e["revision"]==version and e["detail"]["automatic"] for e in s["events"])
         assert any(e["revision"]==version and e["source"]=="traditional" and e["title"]=="Settings applied"
                    for e in s["events"])
         back=until("model answered",lambda s:event(s,"Model returned"),185)
         assert not stable(back)
+        until("unresolved",lambda s:s["health"]=="limited")
         assert sum(h["revision"]==version and h["owner"]=="llm" and h["metrics"]["requests"]>0
                    for h in back["history"])>0
         act("priority","Balance everything")

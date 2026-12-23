@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1]
+        replicate: [1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -41,8 +41,8 @@ jobs:
           python -m forkos.director --logs results >results/server.txt 2>&1 &
           server=$!
           trap 'kill "$server" || true; wait "$server" || true' EXIT
-          python -m benchmarks.live_canary
-          ! pgrep -af '^.*[/]postgres -D /tmp/forkos-'
+          python -m benchmarks.live_canary --browser
+          if pgrep -af '[/]postgres -D /tmp/forkos-|[/]ffmpeg[^ ]* -nostdin -loglevel error -stats_period'; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

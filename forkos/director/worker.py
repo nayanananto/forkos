@@ -40,12 +40,13 @@ def database():
             subprocess.run([str(bins[0]/tool),"-D",d+"/db",*args],env=env,
                 stdout=subprocess.DEVNULL,check=True,timeout=35)
         pg("initdb","-A","trust","--locale=C","-E","UTF8","--no-sync","-U","forkos")
-        pg("pg_ctl","-l",d+"/postgres.log","-w","-o",
-           f"-h '' -k {d} -p 55437 -c shared_buffers=32MB -c jit=off -c max_parallel_workers_per_gather=0","start")
         try:
+            pg("pg_ctl","-l",d+"/postgres.log","-w","-o",
+               f"-h '' -k {d} -p 55437 -c shared_buffers=32MB -c jit=off -c max_parallel_workers_per_gather=0","start")
             yield dict(host=d,port=55437,user="forkos",database="postgres")
         finally:
-            pg("pg_ctl","-m","fast","-w","stop")
+            if Path(d,"db","postmaster.pid").exists():
+                pg("pg_ctl","-m","fast","-w","stop")
 
 
 def inspect_binary(path, flag):
@@ -172,7 +173,7 @@ class Services:
                     ready.set()
         task=asyncio.create_task(read())
         try:
-            await asyncio.wait_for(ready.wait(),8)
+            await asyncio.wait_for(ready.wait(),20)
             if candidate.returncode is not None:
                 raise RuntimeError("encoder did not start")
         except BaseException:
@@ -229,7 +230,11 @@ class Services:
             self.cache.popitem(last=False)
         self.generation+=1
         self.results.clear()
-        return dict(config=self.cfg,load=self.mode,encoder=self.encoder.pid,epoch=self.generation)
+        priority=os.getpriority(os.PRIO_PROCESS,self.encoder.pid)
+        if priority!=min(19,os.getpriority(os.PRIO_PROCESS,0)+cfg["nice"]):
+            raise RuntimeError("Linux did not apply the requested relative nice value")
+        return dict(config=self.cfg,load=self.mode,encoder=self.encoder.pid,epoch=self.generation,
+                    actual_nice=priority)
 
     async def measure(self):
         if self.driver.done() or self.reader.done() or any(p.returncode is not None for p in self.bg):
@@ -289,8 +294,10 @@ lab=None
 @contextlib.asynccontextmanager
 async def lifespan(server):
     global lab
-    with database() as db:
+    with contextlib.ExitStack() as stack:
+        db=stack.enter_context(database())
         lab=Services()
+        lab.cluster=stack
         try:
             await lab.start(db)
             yield {}
@@ -329,6 +336,7 @@ def control_reference() -> dict:
 @mcp.tool()
 async def close_lab() -> dict:
     await lab.close()
+    lab.cluster.close()
     return {"closed":True}
 
 

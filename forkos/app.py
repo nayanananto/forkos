@@ -83,6 +83,7 @@ def create_app(settings):
             try:
                 yield
             finally:
+                await app.state.director.stop(wait=True)
                 if app.state.performance:
                     await app.state.performance.stop()
                 tasks = (*app.state.tasks, clock)
@@ -93,6 +94,9 @@ def create_app(settings):
     app = FastAPI(title="ForkOS", lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     web = PROJECT / "web"
+    from .director.routes import mount
+    import os
+    mount(app, settings.db.parent / "director", settings.wsl_distro or ("Ubuntu" if os.name=="nt" else None))
 
     async def host(name, **arguments):
         result = await app.state.connection.call(name, **arguments)
