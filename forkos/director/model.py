@@ -150,26 +150,57 @@ class LocalModel:
             prompt["rejected_without_execution"] = failures
         allowed = {"type": "string", "enum": list(choices)}
         controls = sorted({k.split("=")[0] for k in choices if k != "hold"})
-        prompt["adjustable_controls"] = controls
-        # Record a diagnosis separately. It cannot filter the candidate set.
+        fields = [*controls, "uncertain", "none"]
+        diagnosis = await self.complete(
+            "Find the binding_control. Which current setting directly bounds the failing quantity? "
+            "Check the documented physical limits against the goal before considering speed optimizations. "
+            "Use none if healthy or no experiment is useful. Use uncertain if there is no clear bottleneck.",
+            prompt,
+            object_schema({"binding_control": {"type": "string", "enum": fields}}),
+        )
+        chosen = diagnosis["binding_control"]
+        if chosen not in fields:
+            raise ValueError("invalid diagnosis")
+        if chosen == "none":
+            return {
+                "config": choices["hold"],
+                "decision": "hold",
+                "observation": "No useful change identified.",
+                "binding_control": chosen,
+                "action": "hold",
+                "ranked": [],
+                "reference": list(prompt["manual"]),
+            }
+        # The model chooses its own search dimension. Include every untried value on it,
+        # even those the post-inference feasibility check will subsequently reject.
+        values = [
+            k
+            for k in choices
+            if k != "hold" and (chosen == "uncertain" or k.split("=")[0] == chosen)
+        ]
+        options_for_rank = [*values, "hold"]
+        ranking_input = {
+            "your_diagnosis": chosen,
+            "reference": prompt["manual"].get(chosen, prompt["manual"]),
+            "current": prompt["now"],
+            "required": prompt["constraints"],
+            "violations": prompt["outside_limits"],
+            "rejected_without_execution": failures,
+            "available_actions": options_for_rank,
+        }
+        allowed = {"type": "string", "enum": options_for_rank}
         props = {
-            "binding_control": {
-                "type": "string",
-                "enum": [*controls, "uncertain", "none"],
-            },
-            "observation": {"type": "string", "maxLength": 110},
             "action": allowed,
             "second": allowed,
             "third": allowed,
+            "observation": {"type": "string", "maxLength": 110},
         }
         response = await self.complete(
-            "Find the binding_control. Which current setting directly bounds the failing quantity? "
-            "Check the documented physical limits against the goal before considering speed optimizations. "
-            "Observation: one numeric comparison in under 12 words. "
-            "Action: choose a value of the binding control compatible with ALL inequalities. "
-            "Rank up to three DISTINCT single-setting alternatives independently from now. "
-            "Use only available_actions. Respect rejection feedback. Use hold for unused ranks or no viable change.",
-            prompt,
+            "Choose the value that could meet every required inequality. "
+            "Check each candidate against the reference, taking units and the direction of inequalities into account. "
+            "Rank up to three distinct independent trials. Use hold for unused ranks or no viable trial. "
+            "Finish with one short observation about the measurement.",
+            ranking_input,
             object_schema(props),
         )
         note = response["observation"]
@@ -179,7 +210,7 @@ class LocalModel:
         seen = set()
         for key in ("action", "second", "third"):
             action = response.get(key, "hold")
-            if not isinstance(action, str) or action not in choices:
+            if not isinstance(action, str) or action not in options_for_rank:
                 raise ValueError("invalid action")
             if action == "hold":
                 break
@@ -190,7 +221,7 @@ class LocalModel:
             "config": choices[response["action"]],
             "decision": "try" if ranked else "hold",
             "observation": note,
-            "binding_control": response.get("binding_control", "uncertain"),
+            "binding_control": chosen,
             "action": response["action"],
             "ranked": ranked,
             "reference": list(prompt["manual"]),

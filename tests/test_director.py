@@ -262,13 +262,16 @@ def test_single_control_schema_and_no_arbitrary_action():
         response = "input_ceiling_fps=180"
 
         async def mock(system, context, schema):
-            assert "observations" in context
+            if "binding_control" in schema["properties"]:
+                assert "observations" in context
+                assert "fps >= 76" in context["constraints"]
+                enum = schema["properties"]["binding_control"]["enum"]
+                assert {"input_ceiling_fps", "threads", "uncertain", "none"} <= set(
+                    enum
+                )
+                return {"binding_control": "uncertain"}
             enum = schema["properties"]["action"]["enum"]
             assert context["available_actions"] == enum
-            assert "fps >= 76" in context["constraints"]
-            assert "threads" in context["adjustable_controls"]
-            assert "input_ceiling_fps" in context["adjustable_controls"]
-            assert "uncertain" in schema["properties"]["binding_control"]["enum"]
             assert "hold" in enum and "input_ceiling_fps=180" in enum
             assert "input_ceiling_fps=55" not in enum
             assert not any(v.startswith("compression=") for v in enum)
@@ -464,5 +467,49 @@ def test_response_timeout_leaves_feedback_alive(tmp_path):
         await sample(d, True)
         await sample(d, True)
         assert d.health == "stable"
+
+    asyncio.run(run())
+
+
+def test_model_chooses_the_search_dimension_without_a_supplied_target_value():
+    from forkos.director.model import LocalModel
+
+    async def run():
+        m = LocalModel()
+        selected = "threads"
+
+        async def mock(system, context, schema):
+            if "binding_control" in schema["properties"]:
+                assert "threads=4" in context["available_actions"]
+                assert "input_ceiling_fps=180" in context["available_actions"]
+                return {"binding_control": selected}
+            assert all(
+                k == "hold" or k.startswith(selected + "=")
+                for k in context["available_actions"]
+            )
+            assert "hold" in context["available_actions"]
+            if selected == "threads":
+                return {"action": "threads=4", "observation": "Testing thread count."}
+            assert "input_ceiling_fps=20" in context["available_actions"]
+            assert "input_ceiling_fps=180" in context["available_actions"]
+            return {
+                "action": "threads=4",
+                "observation": "Invalid cross-control output.",
+            }
+
+        m.complete = mock
+        args = (policy("video"), [{"config": BASE}], [], {})
+        p = await m.plan(*args)
+        assert p["binding_control"] == "threads" and p["config"] == dict(
+            BASE, threads=4
+        )
+        selected = "input_ceiling_fps"
+        with pytest.raises(ValueError, match="invalid action"):
+            await m.plan(*args)
+        selected = "none"
+        assert (await m.plan(*args))["decision"] == "hold"
+        selected = "unknown"
+        with pytest.raises(ValueError, match="invalid diagnosis"):
+            await m.plan(*args)
 
     asyncio.run(run())
