@@ -156,13 +156,12 @@ class LocalModel:
             "third": allowed,
         }
         response = await self.complete(
-            "Review this live Linux workload. Compare measured values, resource headroom and "
-            "the documented behavior of controls against all limits. Identify any binding constraint "
-            "including hard limits on achievable outputs. State a short factual observation "
-            "with numbers. Rank up to three DISTINCT experiments from available_actions. "
-            "Each is an independent change from now, not a sequence. Prefer a change that could "
-            "meet all limits alone. Use hold for unused ranks. Choose hold first when healthy "
-            "or no experiment is worthwhile. Do not claim success before measurement.",
+            "Diagnose which setting currently prevents this Linux workload meeting its goals. "
+            "In observation compare the failing measurement, any hard bound and the required value numerically. "
+            "Choose the single setting change most likely to satisfy ALL goals. "
+            "Rank up to three distinct independent actions from available_actions. "
+            "Respect rejection feedback. Use hold if healthy, no useful change exists or a rank is unused. "
+            "Success requires later measurement.",
             prompt,
             object_schema(props),
         )

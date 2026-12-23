@@ -27,7 +27,7 @@ def evidence(policy, trials, previous, docs, choices):
         return {
             "settings": {LABELS[k]: v for k, v in t["config"].items()},
             "measured": {
-                k: metrics[k]
+                k: round(metrics[k], 2) if isinstance(metrics[k], float) else metrics[k]
                 for k in (
                     "fps",
                     "p95_ms",
@@ -54,15 +54,26 @@ def evidence(policy, trials, previous, docs, choices):
         keys.append("load_help")
     if "min_fps" in current.get("failed", []):
         keys.extend(["fps", "readrate_help"])
+
+    def history(t):
+        entry = summarize(t)
+        entry["measured"] = {
+            k: v
+            for k, v in entry["measured"].items()
+            if k in ("fps", "p95_ms", "cpu_pct", "pss_mib", "errors")
+        }
+        return entry
+
+    relevant = [t for t in previous if t.get("load") == load]
     return {
-        "goal": policy,
+        "goal": policy["limits"],
         "load": load,
         "manual": {LABELS.get(k, k): docs[k] for k in keys if k in docs},
         "experience": [
-            {**summarize(t), "goal": t.get("policy"), "load": t.get("load")}
-            for t in previous[-2:]
+            {**history(t), "met_own_goal": not t.get("failed", [])}
+            for t in relevant[-1:]
         ],
-        "observations": [summarize(t) for t in trials[:-1]],
+        "observations": [history(t) for t in trials[-3:-1]],
         "now": summarize(current),
         "outside_limits": current.get("failed", []),
         "available_actions": list(choices),

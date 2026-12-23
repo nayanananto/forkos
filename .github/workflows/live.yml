@@ -54,10 +54,11 @@ jobs:
         run: python -m pytest -q tests/test_director.py
       - name: Load Qwen on this runner
         run: |
-          bash benchmarks/ci/integration.sh
+          sed -e 's/qwen3:14b/qwen2.5:3b/g' -e 's/bdbd181c33f2ed1b31c972991882db3cf4d192569092138a7d29e973cd9debe8/357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b/g' benchmarks/ci/integration.sh > "$RUNNER_TEMP/live-model.sh"
+          bash "$RUNNER_TEMP/live-model.sh"
       - name: Run dashboard and real Linux services
         run: |
-          python -m forkos.director --model qwen3:14b --logs results >results/server.txt 2>&1 &
+          python -m forkos.director --model qwen2.5:3b --logs results >results/server.txt 2>&1 &
           server=$!
           trap 'kill "$server" || true; wait "$server" || true' EXIT
           python -m benchmarks.live_canary --browser
