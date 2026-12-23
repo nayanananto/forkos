@@ -1,0 +1,26 @@
+name: ForkOS mixed workload pilot
+on:
+  push:
+    branches: [experiment/mixed-linux]
+    paths: ['.github/workflows/mixed.yml', 'benchmarks/mixed/**']
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: bash benchmarks/mixed/setup.sh
+      - run: python -m benchmarks.mixed.measure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mixed-pilot
+          path: results
+          retention-days: 7
