@@ -170,6 +170,27 @@ def main():
             "stretch outcome", lambda s: s["health"] == "limited" or stable(s)
         )
         assert resolved["owner"] == "traditional" and stable(resolved)
+        # Feasible, multi-objective request with no manual intervention.
+        test = act("priority", "Prioritize the API and maintain 100 FPS")
+        version = test["revision"]
+        automatic = until("dual target review", lambda s: event(s, "LLM intervention"))
+        assert any(
+            e["revision"] == version
+            and e["title"] == "LLM intervention"
+            and e["detail"]["automatic"]
+            for e in automatic["events"]
+        )
+        until("dual target proposal", lambda s: event(s, "Model returned"), 185)
+        outcome = until("dual target verified", stable)
+        assert outcome["history"][-1]["metrics"]["fps"] >= 100
+        assert outcome["history"][-1]["metrics"]["p95_ms"] <= 28
+        assert outcome["owner"] == "traditional"
+        actor = next(
+            e["source"]
+            for e in outcome["events"]
+            if e["revision"] == version and e["title"] == "Verified"
+        )
+        print("Dual target verified by", actor)
         # Save a second browser view with the handoff visible, including operator vs automatic.
         if "--browser" in sys.argv:
             with sync_playwright() as pw:

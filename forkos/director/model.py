@@ -103,20 +103,21 @@ class LocalModel:
                     continue
                 choices[f"{field}={value}"] = trial
         props = {
-            "observation": {"type": "string", "maxLength": 200},
             "action": {"type": "string", "enum": list(choices)},
+            "observation": {"type": "string", "maxLength": 200},
         }
         prompt = {
             "policy": policy,
             "reference": docs,
             "history": previous,
             "observations": trials,
+            "available_actions": list(choices),
         }
         response = await self.complete(
             "You operate a live Linux workload. Compare the latest measured values against the requested "
-            "limits. Explain the most relevant constraint in one short factual sentence. Choose one "
-            "available experiment you expect to improve the outcome, or hold when no change is warranted. "
-            "Only one parameter can be changed per experiment. The supervisor will measure the result. "
+            "limits. Give one short factual observation with units. Inspect available_actions. "
+            "Select the single most promising untried action for a reversible experiment. Use hold if "
+            "the goals are met or no useful action remains. The supervisor will measure the result. "
             "Never report success in advance. Output JSON only.",
             prompt,
             object_schema(props),

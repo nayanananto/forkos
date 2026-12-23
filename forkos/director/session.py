@@ -267,7 +267,7 @@ class Director:
         self.bad = 0
         self.consulted = False
         self.fallback = None
-        self.lost = 0
+        self.rejected = []
         self.exhausted = False
         self.owner = "traditional"
 
@@ -422,6 +422,7 @@ class Director:
                 self.profiles[self.key()] = self.cfg
                 self.exhausted = False
                 self.memory.append(trial)
+                self.rejected = []
                 self.owner = "traditional"
                 self.attempts = 0
                 self.consulted = False
@@ -448,7 +449,7 @@ class Director:
             restore, previous = self.fallback
             self.fallback = None
             self.memory.append(trial)
-            self.exhausted = self.attempts >= 2
+            self.rejected.append(self.cfg)
             self.event(
                 "llm",
                 "Trial rejected",
@@ -460,8 +461,13 @@ class Director:
                 restore, "traditional", "Rollback to the pre-intervention settings."
             )
             return
-        if self.attempts < 2:
-            choice = next_config(self.trials, self.policy, self.mode)
+        # A declined or rejected intervention should not strand a feasible workload.
+        # Allow one extra feedback step after a review. Never recycle rejected settings.
+        budget = 2 + int(
+            self.consulted and self.policy["limits"]["min_fps"] <= max(SPACE["pace"])
+        )
+        if self.attempts < budget:
+            choice = next_config(self.trials, self.policy, self.mode, self.rejected)
             if choice:
                 self.attempts += 1
                 await self.apply(
@@ -474,7 +480,10 @@ class Director:
             self.consult(False)
             return
         self.exhausted = True
-        best = min(self.trials, key=lambda r: r["loss"])
+        best = min(
+            (t for t in self.trials if t["config"] not in self.rejected),
+            key=lambda r: r["loss"],
+        )
         if self.health != "limited":
             self.event(
                 "traditional",

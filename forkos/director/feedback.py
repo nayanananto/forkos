@@ -26,8 +26,11 @@ def assess(m, p):
     return bad, round(loss, 5)
 
 
-def next_config(trials, p, mode):
-    row = min(reversed(trials), key=lambda r: r["loss"])
+def next_config(trials, p, mode, rejected=()):
+    row = min(
+        (t for t in reversed(trials) if t["config"] not in rejected),
+        key=lambda r: r["loss"],
+    )
     bad = row["failed"]
     cfg = row["config"]
     x = cfg.copy()

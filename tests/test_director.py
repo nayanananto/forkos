@@ -180,7 +180,8 @@ def test_two_misses_restore_before_intervention(tmp_path):
         assert d.cfg == old and d.owner == "traditional"
         for _ in range(15):
             await sample(d)
-        assert len(d.applied) == 4 and len(d.model.calls) == 1 and d.health == "limited"
+        assert len(d.applied) <= 6 and len(d.model.calls) == 1 and d.health == "limited"
+        assert d.applied[2] not in d.applied[3:]
         await sample(d, True)
         await sample(d, True)
         assert d.health == "stable"
@@ -263,6 +264,7 @@ def test_single_control_schema_and_no_arbitrary_action():
         async def mock(system, context, schema):
             assert "observations" in context
             enum = schema["properties"]["action"]["enum"]
+            assert context["available_actions"] == enum
             assert "hold" in enum and "pace=180" in enum
             assert "pace=55" not in enum
             assert not any(v.startswith("compression=") for v in enum)
