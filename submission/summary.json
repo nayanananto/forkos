@@ -1,0 +1,274 @@
+{
+  "runs": [
+    {
+      "runner": "live-1",
+      "code": "9f61dd489d321e71d88b3ae95266c64d3b728b8f",
+      "canary": {
+        "samples": 78,
+        "requests": 3628,
+        "errors": 0,
+        "answered": 4,
+        "screened": 3,
+        "tried": 1,
+        "rolled_back": 0,
+        "llm_verified": 1,
+        "recovery_seconds": 6.18,
+        "model": "qwen2.5:3b",
+        "manual": {
+          "fps": 180.8,
+          "p95_ms": 8.23,
+          "verified_by": "traditional"
+        },
+        "automatic": {
+          "fps": 119.9,
+          "p95_ms": 5.51,
+          "verified_by": "llm"
+        }
+      },
+      "paired": {
+        "traditional": {
+          "samples": 15,
+          "requests": 552,
+          "errors": 0,
+          "answered": 0,
+          "screened": 0,
+          "tried": 0,
+          "rolled_back": 0,
+          "llm_verified": 0,
+          "seconds": 23.34,
+          "updates": 4,
+          "settings": 12,
+          "verified_by": "traditional",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 180.4,
+              "p95_ms": 5.96,
+              "cpu_pct": 9.5,
+              "pss_mib": 175
+            }
+          },
+          "review_seconds": [],
+          "choices": []
+        },
+        "hybrid": {
+          "samples": 21,
+          "requests": 771,
+          "errors": 0,
+          "answered": 1,
+          "screened": 0,
+          "tried": 1,
+          "rolled_back": 0,
+          "llm_verified": 1,
+          "seconds": 35.61,
+          "updates": 3,
+          "settings": 9,
+          "verified_by": "llm",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 179.3,
+              "p95_ms": 5.21,
+              "cpu_pct": 9.3,
+              "pss_mib": 167
+            }
+          },
+          "review_seconds": [
+            16.62
+          ],
+          "choices": [
+            [
+              "input_ceiling_fps=180"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "runner": "live-2",
+      "code": "9f61dd489d321e71d88b3ae95266c64d3b728b8f",
+      "canary": {
+        "samples": 133,
+        "requests": 5684,
+        "errors": 0,
+        "answered": 4,
+        "screened": 3,
+        "tried": 1,
+        "rolled_back": 0,
+        "llm_verified": 1,
+        "recovery_seconds": 6.31,
+        "model": "qwen2.5:3b",
+        "manual": {
+          "fps": 180.4,
+          "p95_ms": 12.84,
+          "verified_by": "traditional"
+        },
+        "automatic": {
+          "fps": 119.3,
+          "p95_ms": 7.51,
+          "verified_by": "llm"
+        }
+      },
+      "paired": {
+        "hybrid": {
+          "samples": 33,
+          "requests": 1219,
+          "errors": 0,
+          "answered": 1,
+          "screened": 0,
+          "tried": 1,
+          "rolled_back": 0,
+          "llm_verified": 1,
+          "seconds": 60.55,
+          "updates": 3,
+          "settings": 9,
+          "verified_by": "llm",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 180.4,
+              "p95_ms": 10.1,
+              "cpu_pct": 15.4,
+              "pss_mib": 167
+            }
+          },
+          "review_seconds": [
+            41.68
+          ],
+          "choices": [
+            [
+              "input_ceiling_fps=180"
+            ]
+          ]
+        },
+        "traditional": {
+          "samples": 15,
+          "requests": 552,
+          "errors": 0,
+          "answered": 0,
+          "screened": 0,
+          "tried": 0,
+          "rolled_back": 0,
+          "llm_verified": 0,
+          "seconds": 23.1,
+          "updates": 4,
+          "settings": 12,
+          "verified_by": "traditional",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 180.4,
+              "p95_ms": 7.54,
+              "cpu_pct": 15.1,
+              "pss_mib": 175
+            }
+          },
+          "review_seconds": [],
+          "choices": []
+        }
+      }
+    },
+    {
+      "runner": "live-3",
+      "code": "9f61dd489d321e71d88b3ae95266c64d3b728b8f",
+      "canary": {
+        "samples": 75,
+        "requests": 3502,
+        "errors": 0,
+        "answered": 4,
+        "screened": 2,
+        "tried": 1,
+        "rolled_back": 0,
+        "llm_verified": 1,
+        "recovery_seconds": 6.15,
+        "model": "qwen2.5:3b",
+        "manual": {
+          "fps": 179.4,
+          "p95_ms": 6.61,
+          "verified_by": "traditional"
+        },
+        "automatic": {
+          "fps": 119.9,
+          "p95_ms": 4.26,
+          "verified_by": "llm"
+        }
+      },
+      "paired": {
+        "traditional": {
+          "samples": 15,
+          "requests": 548,
+          "errors": 0,
+          "answered": 0,
+          "screened": 0,
+          "tried": 0,
+          "rolled_back": 0,
+          "llm_verified": 0,
+          "seconds": 23.02,
+          "updates": 4,
+          "settings": 12,
+          "verified_by": "traditional",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 179.4,
+              "p95_ms": 4.91,
+              "cpu_pct": 7.8,
+              "pss_mib": 176
+            }
+          },
+          "review_seconds": [],
+          "choices": []
+        },
+        "hybrid": {
+          "samples": 20,
+          "requests": 735,
+          "errors": 0,
+          "answered": 1,
+          "screened": 0,
+          "tried": 1,
+          "rolled_back": 0,
+          "llm_verified": 1,
+          "seconds": 33.32,
+          "updates": 3,
+          "settings": 9,
+          "verified_by": "llm",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 179.9,
+              "p95_ms": 4.8,
+              "cpu_pct": 8.9,
+              "pss_mib": 166
+            }
+          },
+          "review_seconds": [
+            14.53
+          ],
+          "choices": [
+            [
+              "input_ceiling_fps=180"
+            ]
+          ]
+        }
+      }
+    }
+  ],
+  "medians": {
+    "traditional": {
+      "seconds": 23.1,
+      "updates": 4,
+      "settings": 12
+    },
+    "hybrid": {
+      "seconds": 35.61,
+      "updates": 3,
+      "settings": 9
+    }
+  }
+}

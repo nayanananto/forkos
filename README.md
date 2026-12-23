@@ -1,6 +1,43 @@
-# ForkOS
+# ForkOS · Live priorities for Linux
 
-The [Live priorities dashboard](LIVE.md) runs FFmpeg, PostgreSQL and a web API on Linux. Change goals in natural language, add load, and watch traditional feedback and a local LLM take turns. Run `python -m forkos.director` after setup.
+A customer-facing API and a video encoder share a Linux machine. An operator types **“Prioritize the API and maintain 100 FPS.”** ForkOS updates the targets, measures the running services and shows which controller made each change. The API and database keep serving requests during the experiment.
+
+## Try it in two minutes
+
+1. Open [the recorded dashboard](submission/ForkOS-demo.html) from a downloaded copy of this repository. It works offline in a browser. GitHub users can download the HTML file with **Download raw file**.
+2. Select **Auto intervention → Model response → Trial result → Dual target**. The teal strip marks numerical feedback. Purple marks model review and any trial it proposed. Expand **Model returned** for the ranked options. **Settings applied** and **Verified** identify the actual changes and the actor whose settings met every limit.
+3. Select **600 fps → Unmet → Recovery**. The encoder input is capped at 180 fps. The operator then requests balanced performance. ForkOS rechecks a known configuration.
+
+To change priorities yourself, follow [Live setup and controls](LIVE.md). Choose **Hybrid** or **Traditional only** before starting a session. Both run real FFmpeg, PostgreSQL and HTTP processes against synthetic inputs. Hybrid uses a local Ollama model. Named priorities and numerical control work without the model.
+
+In [three paired Linux trials](https://github.com/nayanananto/forkos/actions/runs/51437474665), hybrid control needed a median of three updates, compared with four for traditional feedback. Verification took 35.61 seconds with the model and 23.10 seconds with feedback alone. Both held their targets through all 15 follow-up windows per mode.
+
+[Hackathon submission and measured results](SUBMISSION.md) · [How to reproduce the comparison](LIVE.md#reproduce)
+
+![The live Linux dashboard after an automatic model review](submission/handoff.png)
+
+## How it works
+
+```mermaid
+flowchart TD
+  A[Operator request] --> B[Validate priority and limits]
+  B --> C[Traditional feedback]
+  C --> D[MCP worker on Linux]
+  D --> E[Measure FPS, API latency, errors, CPU and memory]
+  E -->|Two windows on target| F[Save profile and keep monitoring]
+  F --> E
+  E -->|Target missed| C
+  C -->|Two unsuccessful corrections in hybrid mode| G[LLM reads measurements, reference and experience]
+  G --> H[Screen ranked proposals]
+  H -->|Admissible trial| D
+  H -->|No eligible action| C
+  E -->|Failed model trial| I[Restore previous settings]
+  I --> C
+```
+
+The operator can change priorities without restarting a session. Old proposals expire on a priority or load change. Only named operations can reach the private workloads. The dashboard separates a model suggestion, a Linux change and a measured outcome.
+
+## Other ForkOS experiments
 
 ForkOS also runs six Linux workers and provides two other local consoles. **Incident console** investigates missing outputs and verifies recovery after operator approval. **Performance lab** tests configuration changes on Linux applications, a search workload or a running Godot TPS game.
 
@@ -8,7 +45,7 @@ For the Linux CLI experiment with local Qwen3, verified configuration reuse and 
 
 The [concurrent Linux experiment](MIXED.md) compares independent Qwen, traditional feedback, hybrid control, Bayesian search and fixed settings on FFmpeg, PostgreSQL and an HTTP API. See the [paired exploration and memory results](EXPLORATION_RESULTS.md) and the [previous benchmark](MIXED_RESULTS.md).
 
-## Run
+## Run the incident console
 
 From this folder, using Python 3.10 or newer:
 
@@ -18,7 +55,7 @@ python -m pip install -r requirements.txt
 
 Follow the [Linux guest setup](GUEST_DESIGN.md) to start the report pipeline with WireMock. Open [the local dashboard](http://127.0.0.1:8766/).
 
-Live LLM uses the OpenAI Responses API. Configure `OPENAI_API_KEY` in the environment or pass a local env file with `--env-file`. Use `--scripted-only` to run the reference engine without API calls, `--model` to select a tool-calling model, or `--db` to place run history elsewhere.
+The separate incident console uses the OpenAI Responses API for live model calls. Configure `OPENAI_API_KEY` in the environment or pass a local env file with `--env-file`. Use `--scripted-only` to run the reference engine without API calls, `--model` to select a tool-calling model, or `--db` to place run history elsewhere.
 
 ## Try the performance lab
 

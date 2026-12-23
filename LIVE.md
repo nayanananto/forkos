@@ -33,13 +33,13 @@ ollama pull qwen2.5:3b
 python -m forkos.director --wsl-distro Ubuntu
 ```
 
-On a low-memory PC, run `ollama pull qwen2.5:0.5b` and append `--model qwen2.5:0.5b` to the last command. The small model may make different decisions. On Windows a cold model load is skipped below 2.6 GB of available physical memory for 3B or 1.05 GB for 0.5B. If the model is unavailable, named priorities and feedback still work. Requests needing model interpretation are declined.
+On a low-memory PC, run `ollama pull qwen2.5:0.5b` and append `--model qwen2.5:0.5b` to the last command. The small model may make different decisions. On Windows the supervisor checks free memory before starting a cold model. The thresholds are 1.05 GB for 0.5B, 2.6 GB for 3B and 10.5 GB for 14B. The dashboard reports readiness. If memory is limited, the recorded demo works offline. If the model is unavailable, named priorities and feedback still work. Requests needing model interpretation are declined.
 
 Windows with WSL defaults to the light workload. This runs a 480×270 video stream, 80,000 sales rows, 4,000 rows per query and 10 requests per second (42 in a surge). Native Linux defaults to 960×540 video, 800,000 rows, 40,000 per query and 18 requests per second (110 in a surge). Set the dashboard environment variable `FORKOS_LIVE_LIGHT` to `1` or `0` to choose explicitly. Compare results only within the same workload size.
 
 ## Demonstration
 
-1. Press **Start session**. Wait for two consecutive samples to meet the goals. The display says **On target**. Each session creates a temporary database and starts real processes.
+1. Select **Hybrid** and press **Start session**. Wait for two consecutive samples to meet the goals. The display says **On target**. Each session creates a temporary database and starts real processes.
 2. Enter **Prioritize the API and keep CPU below 82%** and press **Apply**. Observe the new targets and the traditional controller in teal. Try **API surge** or **Combined**. Return to **Normal** when ready. Pressure resets after approximately 90 seconds.
 3. Try **My priority is video encoding. The web API is secondary.** Expand **Priority changed** to see which parser read it. A language classification is separate from an intervention. Named requests use a local parser. Mixed priorities and indirect wording go to the local model. Only explicit numeric values and preset defaults can set targets.
 4. Try **Prioritize video at 150 FPS** and immediately click **Request LLM review** to invite a review before feedback settles. The purple indicator marks the review and any follow-up trial. A model can hold or propose a single change. Expand the LLM entries to read the observation and proposed action. Check which controller actually applied and verified the change.
@@ -56,18 +56,48 @@ Try **ভিডিও আগে, CPU ৭৫%** or **API ke priority dao, CPU 80%
 | Video | 76 | 160 ms | 92% | 600 MiB |
 | Database | 18 | 40 ms | 80% | 540 MiB |
 
-The database profile starts with four SQL concurrency slots and prioritizes end-to-end API latency. SQL p95 is diagnostic. Only the API p95 is a target. CPU and memory are measured objectives, not kernel-enforced quotas. Brief overshoots are possible. CPU is normalized across Linux logical CPUs. PSS is peak sampled proportional memory. These metrics cover the API worker, its database backends, encoder and added pressure processes. The model, dashboard and remaining host processes are excluded. Model inference can still affect measured performance through resource contention.
+The database profile starts with four SQL concurrency slots and prioritizes end-to-end API latency. SQL p95 is diagnostic. Only the API p95 is a target. CPU and memory limits are measured objectives. The kernel does not enforce them as quotas. Brief overshoots are possible. CPU is normalized across Linux logical CPUs. PSS is peak sampled proportional memory. These metrics cover the API worker, its database backends, encoder and added pressure processes. The model, dashboard and remaining host processes are excluded. Model inference can still affect measured performance through resource contention.
 
 ## Control and evidence
 
 - The single supervisor calls typed MCP tools for inventory, local field reference, service measurements, allowed changes and shutdown. The API and database stay up across policy changes. If encoder settings change, a replacement encoder starts before the previous process stops. This is a synthetic video stream. Encoded bytes are discarded.
 - The feedback loop takes approximately two-second samples. Two misses trigger a correction. After up to two failed corrections, it asks the LLM. The model sees current targets, available actions, measurements, reference text and recent trials. The internal pacing parameter appears as `input_ceiling_fps` to the model. It cannot change targets or issue shell commands. Sampling continues during inference. Priority and workload changes invalidate pending proposals.
-- A failed model trial rolls back after two missed samples. After a review the controller can make one extra feedback correction when the requested rate is within the pacing range. Two consecutive good measurements verify a configuration. Only verified settings are reused for matching goals and loads within the same session. They are measured again. Once the bounded search is exhausted the supervisor monitors and reports unmet goals. A new priority, load or manual review allows another attempt.
+- A failed model trial rolls back after two missed samples. The remaining trial budget can be used by the feedback controller. Two consecutive good measurements verify a configuration. Only verified settings are reused for matching goals and loads within the same session. They are measured again. Once the bounded search is exhausted the supervisor monitors and reports unmet goals. A new priority, load or manual review allows another attempt.
 - The chart shows up to 60 recent sampling windows. The decision strip marks who held control in each window. Purple includes time spent awaiting a decision. **Settings applied** records actual changes. **Verified** identifies whose settings passed. **Model returned** alone does not imply a change.
 - The worker serves HTTP on loopback and connects to its own temporary PostgreSQL cluster over a private Unix socket. The pressure buttons run actual CPU or compression jobs and can slow other work. Use a test machine. No production workload is attached.
 
+
+## Controller options
+
+Choose **Hybrid** to use feedback first and ask for a model review after two unsuccessful corrections. Choose **Traditional only** for the same feedback loop without model-directed tuning. Both accept the same validated targets. Mixed or indirect language may still use the local model to identify the requested priority. The paired benchmark uses a single explicit priority parsed without a model in both arms.
+
+The controller can try four corrections, excluding the initial profile and safety rollbacks. An applied model suggestion counts toward the four. The controller stops early if no new choice is available. Targets above the maximum video input rate get only two diagnostic corrections. If the model or resources are unavailable, the supervisor logs the reason and continues with numerical feedback. **Review unavailable** is distinct from an actual model response.
+
+A review gets the measured settings, recent results, the last episode from the same load with its outcome and relevant parts of the MCP reference. The worker reads the installed FFmpeg help and gzip options. The local model first identifies a potential binding control. A second call ranks up to three untried settings of that control. The model sees every untried value on its chosen control, including values that would fail a feasibility check. It can also report uncertainty to explore all controls or decline a trial. The diagnosis is stored with the proposal. It sees the options without their expected outcomes. The supervisor checks them in the model's order. If a proposed setting leaves the input capped below the requested rate, the model can see that rejection and revise once. The supervisor never chooses an unproposed setting on the model's behalf. A review has a 150-second total deadline. A new priority or load invalidates the review. The model cannot change the goal or call a shell.
+
+**Traditional** may be active immediately after an LLM success because the supervisor returns to monitoring. Use the **Verified** event for attribution. The model response contains an observation supplied by the model. Confirm settings and performance with the worker readback and telemetry. The profile memory lasts for the current session.
+
 ## Reproduce
 
-The GitHub Actions workflow [Live policy handoff](.github/workflows/live.yml) runs three separate Ubuntu jobs. Each job runs controller tests and a real browser, Linux services and Ollama. The artifacts include desktop and mobile screenshots, controller handoff, checks, log and exact revision. The 150 fps request uses manual review. The 100 fps API request and unreachable 600 fps request use automatic review. A separate job runs the application test suite. Neither test establishes a speed advantage over traditional control.
+Run the commands below from the project root. The first suite uses the development dependencies. The two live experiments require a separate idle dashboard, local Ollama with the selected model, Linux prerequisites, Playwright and Google Chrome. For one local comparison start the server with `python -m forkos.director --logs results` in a separate terminal from the same directory. The browser and paired tests write checkpoints and measurements there. The workflow also records the revision and model identity, groups the session logs and reverses the order on the second runner. They create real CPU and database load. Run them on a test machine. Save the results folder before repeating an experiment.
 
-With the standalone server idle on a separate Linux test machine, the same integration test can run with `python -m benchmarks.live_canary --browser` after installing Playwright and Google Chrome. It writes into `results/`. For the fast controller suite, install `requirements-dev.txt` and run `python -m pytest -q tests/test_director.py`.
+```bash
+python -m pip install -r requirements.txt -r requirements-dev.txt numpy playwright
+python -m pytest -q
+python -m benchmarks.live_canary --browser
+python -m benchmarks.live_pair
+```
+
+The [GitHub Actions workflow](.github/workflows/live.yml) runs three Ubuntu jobs and a separate regression job. An independent fifth job checks all nine logs, runs eight tests on corrupted copies and exports a standalone recording from the second runner. See the **ForkOS-review** artifact for the HTML and summary. It uses the [Ollama installation script](benchmarks/ci/integration.sh) with the model tag and digest overridden in the workflow for `qwen2.5:3b`. The Linux setup above uses that tag. Compare the full digest in each artifact's `models.json` when reproducing a run. The workflow keeps dashboard logs under `main/` and two independent sessions in each artifact root. It also saves UI screenshots, model identity, revision, checkpoints and paired summaries.
+
+The pair runs in fresh sessions on the same runner. Each starts at balanced operation and receives **Prioritize the API and maintain 140 FPS**. The timing interval includes review and starts at the accepted priority event. It ends at the first verification or unresolved status. The benchmark then samples five more windows. The second runner reverses the order. The measured number of updates excludes applying the initial profile. A setting change counts each individual field that changed after initialization. A reduction in settings changed does not by itself imply lower CPU use or faster convergence.
+
+To audit a downloaded run, extract the three artifact folders as `live-1/`, `live-2/` and `live-3/` under a single directory. Run the following commands, replacing the placeholders with the directory and the numeric Actions run ID. Only use public test logs when exporting a demo. They include the exact operator input.
+
+```bash
+python -m benchmarks.live_report ARTIFACTS --output summary.json
+python -m benchmarks.audit_checks ARTIFACTS
+python -m benchmarks.export_demo ARTIFACTS/live-2 RUN_ID --output review.html
+```
+
+The audit recalculates target misses, checks the two samples behind every success, compares the recorded service PIDs, matches model changes to actual proposals, and verifies elapsed times and counts. A sample already in progress when a priority changes is discarded. Sequence numbers must be consecutive inside each revision. At a revision boundary one discarded in-flight sample is permitted.
