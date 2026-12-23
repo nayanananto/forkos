@@ -105,7 +105,7 @@ async def main(rep, first, end):
         # Retrieve only field definitions based on the exposed observation/control schema.
         docs = await tool(session, "lookup_fields",names=[*SPACE,"cpu_pct","pss_mib","p95_ms",
                               "sql_ms","pool_wait_ms","hits","kib_frame","fps"])
-        (OUT/"plan.json").write_text(json.dumps(dict(rep=rep,schedule=schedule,docs=docs,protocol="explore-v1"),indent=2))
+        (OUT/"plan.json").write_text(json.dumps(dict(rep=rep,schedule=schedule,docs=docs,protocol="explore-v2"),indent=2))
         trace = OUT/"trace.jsonl"
         if first:
             earlier = [json.loads(line) for line in trace.read_text().splitlines()]

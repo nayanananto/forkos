@@ -37,8 +37,16 @@ def axis(values, history):
     return result
 
 
-def menu(rows):
-    return {k: axis(domain, [r["config"][k] for r in rows]) for k,domain in SPACE.items()}
+def menu(rows, explicit=True):
+    directions = {k: axis(domain, [r["config"][k] for r in rows]) for k,domain in SPACE.items()}
+    if not explicit:  # Replay the first experiment with relative labels.
+        return directions
+    # The model must include the actual target in its structured answer.
+    def token(label, value):
+        if label.startswith("level_"):
+            return f"set_{value}"
+        return f"{label}_{value}"
+    return {k:{token(op,v):v for op,v in options.items()} for k,options in directions.items()}
 
 
 def schema(moves):

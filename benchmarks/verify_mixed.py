@@ -8,6 +8,7 @@ from pathlib import Path
 import random
 from statistics import median
 from .mixed.control import traditional, route
+from .mixed import explore
 from .mixed.spec import SPACE, BASE
 
 ARMS = ["default","traditional","bayes","agent","hybrid"]
@@ -53,7 +54,31 @@ def check_measurement(item, phase, stream):
     require(item["failed"]==misses and abs(item["loss"]-loss)<=.000001, "score does not match metrics")
 
 
-def check_model(log, rows, limits, docs, slot, seed):
+def memory_from_completed(history, current, limits):
+    """Rebuild the saved episodes from measured events, independently of the agent."""
+    names = [k[4:] for k in limits]
+    def vector(m):
+        return [m[k] for k in names]
+    target = vector(current) + list(limits.values())
+    ranked = []
+    for row in reversed(history):
+        entry = vector(row["trials"][0]["metrics"])
+        past = [row["limits"][k] for k in limits]
+        score = sum(abs(x-y)/max(1,abs(x),abs(y)) for x,y in zip(target,entry+past))
+        accepted = [act for act in row["actions"] if act["accepted"]]
+        records = []
+        for act, trial in zip(accepted, row["trials"][1:]):
+            if "model" in act:
+                checks = [c for c in row["checks"] if c["config"]==trial["config"]]
+                records.append(dict(values=[trial["config"][k] for k in SPACE],
+                                    samples=[vector(z["metrics"]) for z in [trial,*checks]]))
+        if records:
+            ranked.append((score,dict(entry=entry,limits=past,measured=records)))
+    return dict(control_order=list(SPACE),limit_order=list(limits),sample_order=names,
+                episodes=[x for _,x in sorted(ranked,key=lambda item:item[0])[:2]])
+
+
+def check_model(log, rows, limits, docs, slot, seed, history=None, explicit=True):
     payload = log["request"]
     require(payload["model"]=="qwen3:14b" and not payload["think"],"wrong model")
     require(set(payload)=={"model","messages","format","options","stream","think","keep_alive"},
@@ -62,26 +87,41 @@ def check_model(log, rows, limits, docs, slot, seed):
                                      temperature=.2, seed=seed+slot), "model sampling settings")
     schema={k:dict(type="string" if k=="preset" else "integer",enum=v) for k,v in SPACE.items()}
     schema["prediction"]=dict(type="string",maxLength=160)
+    if history is not None:
+        moves = explore.menu(rows,explicit=explicit)
+        for key,levels in SPACE.items():
+            require(sorted(moves[key].values())==sorted(levels),"missing control level")
+            schema[key]=dict(type="string",enum=list(moves[key]))
     require(payload["format"]==dict(type="object",properties=schema,
                                     required=list(schema),additionalProperties=False),
             "unexpected schema instructions")
     messages = payload["messages"]
-    require(len(messages)==2 and messages[0]==dict(role="system",content=SYSTEM),"system message")
+    require(len(messages)==2 and messages[0]==dict(role="system",content=SYSTEM if history is None else explore.INSTRUCTION),"system message")
     expected = dict(workload="FFmpeg x264 720p + HTTP sales API backed by PostgreSQL",
                     limits=limits,allowed_values=SPACE, fields=docs,proposals_left=3-slot,
                     observations=[dict(settings=r["config"], observed=r["metrics"]) for r in rows])
-    require(messages[1]["role"]=="user" and json.loads(messages[1]["content"])==expected, "unexpected context")
+    if history is not None:
+        expected.pop("allowed_values")
+        expected["own_history"]=memory_from_completed(history,rows[0]["metrics"],limits)
+        expected["current_trials"]=expected.pop("observations")
+        expected["moves_from_last_trial"]=moves
+        expected["untried_levels"]={k:[v for v in vals if v not in {r["config"][k] for r in rows}]
+                                      for k,vals in SPACE.items()}
+    require(set(messages[1])=={"role","content"} and messages[1]["role"]=="user" and json.loads(messages[1]["content"])==expected, "unexpected context")
     if "error" in log:
         return None
     resp=log["response"]
     require(resp["model"]==payload["model"] and resp["done"] and resp["eval_count"]>0,"model response")
     answer = json.loads(resp["message"]["content"])
     prediction = answer.pop("prediction")
+    if history is not None:
+        require(set(answer)==set(SPACE) and all(answer[k] in moves[k] for k in SPACE), "unknown move")
+        answer={k:moves[k][answer[k]] for k in SPACE}
     require(isinstance(prediction,str) and len(prediction)<=160 and legal(answer),"unvalidated model response")
     return answer
 
 
-def verify_row(row, docs, replay_bayes=False):
+def verify_row(row, docs, replay_bayes=False, history=None, explicit=True):
     arm, phase, seed = row["arm"],row["phase"],row["seed"]
     limits = row["limits"]
     trials, checks = row["trials"], row["checks"]
@@ -97,12 +137,12 @@ def verify_row(row, docs, replay_bayes=False):
     for slot,action in enumerate(row["actions"]):
         past = trials[:n]
         require(all(t["failed"] for t in past),"proposal after success")
-        source=route(arm,past,calls)
+        source=route("agent" if arm=="explorer" else arm,past,calls)
         require(action["source"]==source,"incorrect routing")
         x=action["config"]
         if source=="agent":
             calls+=1
-            require(x==check_model(action["model"],past,limits,docs,slot,seed),"changed model choice")
+            require(x==check_model(action["model"],past,limits,docs,slot,seed,history,explicit),"changed model choice")
         else:
             require("model" not in action and legal(x),"invalid numerical action")
             if source=="traditional":
@@ -138,21 +178,29 @@ def verify(folder, count=5, replay_bayes=False):
     require(reference=="7543b35a57a93611988598d47c6ba5140fb0bb4833b1e871a9afffb78fbae362",
             "reference changed, inspect before comparing runs")
     rows = [json.loads(s) for s in (folder/"trace.jsonl").read_text().splitlines()]
-    require(len(rows)==5*count,"incomplete paired schedule")
+    require(plan.get("protocol") in (None,"explore-v1","explore-v2"),"unknown protocol")
+    paired=plan.get("protocol") is not None
+    width=6 if paired else 5
+    require(len(rows)==width*count,"incomplete paired schedule")
     order=list(range(4))
     random.Random(887+rep).shuffle(order)
     order.append(4)
-    current={arm:BASE for arm in ARMS}
+    current={arm:BASE for arm in [*ARMS,"explorer"]}
+    histories={"explorer":[],"hybrid":[]} if paired else {}
     for i in range(count):
         j=(i+rep)%5
         arms=ARMS[j:]+ARMS[:j]
+        if paired:
+            arms.insert(arms.index("agent")+(i+rep)%2,"explorer")
         require(plan["schedule"][i]==dict(index=order[i],arms=arms,seed=50000+100*rep+10*i,
-                                          limits=rows[i*5]["limits"]),"execution differs from schedule")
-        for a, row in zip(arms,rows[i*5:i*5+5]):
+                                          limits=rows[i*width]["limits"]),"execution differs from schedule")
+        for a, row in zip(arms,rows[i*width:i*width+width]):
             require(row["arm"]==a and row["phase"]==order[i] and row["seed"]==50000+100*rep+10*i,
                     "order or stream seed")
             require(row["entry"]==current[a],"history mismatch")
-            verify_row(row,docs,replay_bayes)
+            verify_row(row,docs,replay_bayes,histories.get(a),plan.get("protocol")=="explore-v2")
+            if a in histories:
+                histories[a].append(row)
             current[a]=row["next_config"]
             row["rep"]=rep
     return rows
@@ -163,16 +211,34 @@ def used_model_choice(row):
                for a in row["actions"])
 
 
+def history_stats(action):
+    """Count access and matches separately. A match does not prove a causal effect."""
+    body=json.loads(action["model"]["request"]["messages"][1]["content"])
+    memory=body.get("own_history",{})
+    episodes=memory.get("episodes",[])
+    old=[m["values"] for episode in episodes for m in episode["measured"]]
+    values=[action["config"][k] for k in SPACE] if action["config"] else None
+    return len(episodes),len(old),bool(action["accepted"] and values in old)
+
+
 def summarize(rows):
     result=[]
-    for a in ARMS:
+    for a in [*ARMS,"explorer"]:
         group=[r for r in rows if r["arm"]==a]
-        models = [act["model"] for r in group for act in r["actions"] if "model" in act]
+        if not group:
+            continue
+        actions = [act for r in group for act in r["actions"] if "model" in act]
+        models = [act["model"] for act in actions]
+        stats = [history_stats(act) for act in actions]
         times=[sum(r["seconds"] for r in group if r["rep"]==rep) for rep in sorted({r["rep"] for r in group})]
         result.append(dict(arm=a,phases=len(group),passed=sum(r["passed"] for r in group),
                            stressed=sum(r["passed"] and r["phase"]!=4 for r in group),
                            checks=sum(not c["failed"] for r in group for c in r["checks"]),
                            calls=len(models),model_errors=sum("error" in m for m in models),
+                           calls_with_history=sum(bool(t[0]) for t in stats),
+                           exact_repeats_from_history=sum(t[2] for t in stats),
+                           unique_proposals=len({tuple(x["config"][k] for k in SPACE)
+                                                 for x in actions if x["accepted"]}),
                            phases_with_call=sum(any("model" in a for a in r["actions"]) for r in group),
                            chosen_from_model=sum(used_model_choice(r) for r in group),
                            passed_model_choice=sum(used_model_choice(r) and r["passed"] for r in group),
@@ -194,6 +260,18 @@ def export(rows, out):
         w=csv.DictWriter(f,fieldnames=list(summary[0]))
         w.writeheader()
         w.writerows(summary)
+    with (out/"model-decisions.csv").open("w",newline="") as f:
+        w=csv.writer(f)
+        w.writerow(["rep","controller","load","proposal","attempt_s","retrieved_episodes",
+                    "retrieved_experiments","exact_match","accepted",*SPACE,"measured_in_checks",
+                    "phase_pass","error"])
+        for r in rows:
+            for slot,a in enumerate(r["actions"],1):
+                if "model" in a:
+                    w.writerow([r["rep"],r["arm"],NAMES[r["phase"]],slot,a["model"]["seconds"],
+                                *history_stats(a),a["accepted"],*((a["config"] or {}).get(k) for k in SPACE),
+                                a["accepted"] and r["checks"][0]["config"]==a["config"],
+                                r["passed"],a["model"].get("error","")])
     with (out/"measurements.csv").open("w",newline="") as f:
         w=csv.writer(f)
         metrics=sorted(METRICS-{"by_cpu"})

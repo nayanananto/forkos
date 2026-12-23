@@ -67,10 +67,12 @@ def test_no_repair_or_action_change():
     moves=explore.menu([sample(7)])
     for key in SPACE:
         for name,value in moves[key].items():
-            answer={k:"hold" for k in SPACE}
+            answer={k:f"hold_{v}" for k,v in BASE.items()}
             answer.update(prediction="Check after the trial.")
             answer[key]=name
             assert explore.decode(answer,moves)=={**BASE,key:value}
+    for options in moves.values():
+        assert all(token.endswith(f"_{v}") for token,v in options.items())
     with pytest.raises(ValueError):
         explore.decode(dict(answer,threads="unknown"),moves)
     with pytest.raises(ValueError):
