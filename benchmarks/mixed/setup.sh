@@ -4,7 +4,7 @@ mkdir results
 test "$(nproc)" = 4
 printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >results/revision.txt
 lscpu | grep -E '^(Architecture|CPU\(s\)|Model name|Thread\(s\) per core):' >results/hardware.txt
-python -m pip install -q 'aiohttp>=3.12,<4' 'asyncpg>=0.30,<1' 'psutil>=6,<8'
+python -m pip install -q aiohttp==3.14.5 asyncpg==0.32.0 psutil==7.2.2 'mcp>=1.27.2,<2' 'numpy>=2,<3' pytest
 python -m pip install -q --no-deps imageio-ffmpeg==0.6.0
 bin="$(mktemp -d)"
 ln -s "$(python -c 'import imageio_ffmpeg as ff; print(ff.get_ffmpeg_exe())')" "$bin/ffmpeg"

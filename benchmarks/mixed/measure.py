@@ -14,16 +14,16 @@ from aiohttp import web, ClientSession, ClientTimeout
 import asyncpg
 import psutil
 
+from .spec import SPACE, BASE
+
 CLOCK = time.monotonic
-BASE = dict(threads=3, preset="fast", pool=2, cache=0, nice=0)
-SPACE = dict(threads=[1, 2, 3, 4, 6],
-             preset=["medium", "fast", "veryfast", "superfast", "ultrafast"],
-             pool=[1, 2, 4, 8], cache=[0, 16, 64, 256], nice=[0, 5, 15])
+
 # Deployment inputs are private to the evaluator, never included in observations.
 CASES = [
     dict(rps=35, width=12000, keys=512, cpu=2, mem=0, writes=0),
     dict(rps=120, width=100000, keys=32, cpu=0, mem=0, writes=0),
     dict(rps=65, width=30000, keys=128, cpu=1, mem=280, writes=1),
+    dict(rps=95, width=78000, keys=84, cpu=1, mem=225, writes=1),
     dict(rps=30, width=6000, keys=512, cpu=0, mem=0, writes=0),
 ]
 SQL = "SELECT sum(value) FROM sales WHERE id >= $1 AND id < $2"
@@ -59,7 +59,8 @@ def snapshot(groups):
 
 async def stop(proc):
     if proc.returncode is None:
-        proc.terminate()
+        # Synthetic stream has no persistent output. Stop immediately after sampling.
+        proc.kill()
     try:
         await asyncio.wait_for(proc.wait(), 4)
     except TimeoutError:
@@ -72,7 +73,10 @@ async def run(cfg, case, seed, seconds=4):
     r = random.Random(seed)
     width = case["width"]
     cache = OrderedDict()
-    pool = await asyncpg.create_pool(min_size=cfg["pool"], max_size=cfg["pool"])
+    backend_ids = []
+    async def remember_backend(conn):
+        backend_ids.append(conn.get_server_pid())
+    pool = await asyncpg.create_pool(min_size=cfg['pool'], max_size=cfg['pool'], init=remember_backend)
     async with AsyncExitStack() as stack:
         stack.push_async_callback(pool.close)
 
@@ -146,7 +150,6 @@ with tempfile.TemporaryFile() as f:
 
         reader = asyncio.create_task(progress())
         stack.callback(reader.cancel)
-        backend_ids = [c._con.get_server_pid() for c in pool._holders]
         groups["db"] = [psutil.Process(pid) for pid in backend_ids]
 
         async def request(key, due):
@@ -165,7 +168,9 @@ with tempfile.TemporaryFile() as f:
             for i in range(case["rps"] * duration):
                 due = begin + i / case["rps"]
                 await asyncio.sleep(max(0, due-CLOCK()))
-                pending.append(asyncio.create_task(request(r.randrange(case["keys"]), due)))
+                # Force some fresh keys even on high-locality streams.
+                key = (530 + i // 25) if duration > 1 and i % 25 == 0 else r.randrange(case["keys"])
+                pending.append(asyncio.create_task(request(key, due)))
             return await asyncio.gather(*pending)
 
         await send(1)
@@ -178,6 +183,7 @@ with tempfile.TemporaryFile() as f:
             _, size = snapshot(groups)
             peak = max(peak, size)
         rows = await work
+        assert any(hit == 0 for _,_,_,hit in rows) or any(hit < 0 for _,_,_,hit in rows)
         after, size = snapshot(groups)
         elapsed = CLOCK() - t
         assert all(p.returncode is None for p in [ff, *bg]) and not reader.done()
@@ -209,5 +215,8 @@ async def pilot():
 
 
 if __name__ == "__main__":
-    asyncio.run(pilot())
-
+    if len(sys.argv) == 1:
+        asyncio.run(pilot())
+    else:
+        cfg, index, seed = json.loads(sys.argv[1])
+        print(json.dumps(asyncio.run(run(cfg, CASES[index], seed))))
