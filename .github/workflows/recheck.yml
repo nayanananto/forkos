@@ -1,0 +1,59 @@
+name: Recheck interrupted recovery group
+on:
+  push:
+    branches: [experiment/hybrid-ci]
+    paths: ['.github/workflows/recheck.yml']
+permissions:
+  contents: read
+jobs:
+  recheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    env:
+      PYTHONUNBUFFERED: "1"
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_NUM_PARALLEL: 1
+      OLLAMA_NO_CLOUD: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: f53d39ed80bcf59de0e3606bbf7582a312806d33
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated lab
+        run: |
+          set -eu
+          mkdir results
+          nproc
+          test "$(nproc)" = 4
+          printf '%s\n' "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >results/revision.txt
+          lscpu | grep -E '^(Architecture|CPU\(s\)|Model name|Thread\(s\) per core):' >results/hardware.txt
+          free -h
+          df -h .
+          sudo systemctl start user@$(id -u).service
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          systemd-run --user --scope -p CPUQuota=200% -p MemoryHigh=1024M true
+          python -m pip install -q -r requirements.txt -r requirements-dev.txt
+          python -m pip install --no-deps -q imageio-ffmpeg==0.6.0 --target "$HOME/.local/share/forkos-ffmpeg/vendor"
+          pip freeze >results/versions.txt
+          python -m pytest -q tests/test_encoding.py tests/test_adaptive.py tests/test_hybrid.py
+          python -m benchmarks.ci.fixture
+      - name: Load pinned local Qwen
+        run: bash benchmarks/ci/integration.sh
+
+      - name: Recheck all four policies on one fresh VM
+        run: |
+          python -m forkos.hybrid_bench benchmarks/ci/recovery.json results/round-12/recovery --repeat 12 --max-crf 30
+          python -m forkos.hybrid_audit results/round-12/recovery
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: forkos-recovery-12
+          retention-days: 7
+          path: |
+            results/**/*.json
+            results/**/*.jsonl
+            results/*.txt
