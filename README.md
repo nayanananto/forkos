@@ -4,6 +4,8 @@ ForkOS runs six Linux workers and provides two local consoles. **Incident consol
 
 For the Linux CLI experiment with local Qwen3, verified configuration reuse and the numerical comparison, see [Hybrid controller and benchmark](HYBRID.md). The CLI runs independently of the web consoles.
 
+The [concurrent Linux experiment](MIXED.md) compares independent Qwen, traditional feedback, hybrid control, Bayesian search and fixed settings on FFmpeg, PostgreSQL and an HTTP API. See the [paired results](MIXED_RESULTS.md) for the measured outcomes.
+
 ## Run
 
 From this folder, using Python 3.10 or newer:
