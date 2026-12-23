@@ -75,6 +75,11 @@ def evidence(policy, trials, previous, docs, choices):
         ],
         "observations": [history(t) for t in trials[-3:-1]],
         "now": summarize(current),
+        "constraints": [
+            f"{key[4:]} {op} {n}"
+            for key, n in policy["limits"].items()
+            for op in [">=" if key.startswith("min_") else "<="]
+        ],
         "outside_limits": current.get("failed", []),
         "available_actions": list(choices),
     }

@@ -149,19 +149,26 @@ class LocalModel:
         if failures:
             prompt["rejected_without_execution"] = failures
         allowed = {"type": "string", "enum": list(choices)}
+        controls = sorted({k.split("=")[0] for k in choices if k != "hold"})
+        prompt["adjustable_controls"] = controls
+        # Record a diagnosis separately. It cannot filter the candidate set.
         props = {
-            "observation": {"type": "string", "maxLength": 165},
+            "binding_control": {
+                "type": "string",
+                "enum": [*controls, "uncertain", "none"],
+            },
+            "observation": {"type": "string", "maxLength": 110},
             "action": allowed,
             "second": allowed,
             "third": allowed,
         }
         response = await self.complete(
-            "Diagnose which setting currently prevents this Linux workload meeting its goals. "
-            "In observation compare the failing measurement, any hard bound and the required value numerically. "
-            "Choose the single setting change most likely to satisfy ALL goals. "
-            "Rank up to three distinct independent actions from available_actions. "
-            "Respect rejection feedback. Use hold if healthy, no useful change exists or a rank is unused. "
-            "Success requires later measurement.",
+            "Find the binding_control. Which current setting directly bounds the failing quantity? "
+            "Check the documented physical limits against the goal before considering speed optimizations. "
+            "Observation: one numeric comparison in under 12 words. "
+            "Action: choose a value of the binding control compatible with ALL inequalities. "
+            "Rank up to three DISTINCT single-setting alternatives independently from now. "
+            "Use only available_actions. Respect rejection feedback. Use hold for unused ranks or no viable change.",
             prompt,
             object_schema(props),
         )
@@ -183,6 +190,7 @@ class LocalModel:
             "config": choices[response["action"]],
             "decision": "try" if ranked else "hold",
             "observation": note,
+            "binding_control": response.get("binding_control", "uncertain"),
             "action": response["action"],
             "ranked": ranked,
             "reference": list(prompt["manual"]),

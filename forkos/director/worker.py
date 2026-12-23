@@ -511,7 +511,7 @@ def control_reference() -> dict:
             for line in ffhelp.splitlines()
             if line.strip().startswith("-readrate ")
         ][:1],
-        pace="FFmpeg -readrate hard upper bound on sustained frames per second supplied to x264. Output FPS cannot exceed the input supply.",
+        pace="FFmpeg -readrate sets the input supply. Sustained fps <= input_ceiling_fps regardless of x264 speed.",
         resolution=lab.resolution,
         preset="FFmpeg x264 preset",
         cpu_pct="Total workload CPU time as a percent of all online logical processors.",

@@ -2,7 +2,7 @@ name: Live policy handoff
 on:
   push:
     branches: [feature/live-priorities]
-    paths: ['benchmarks/export_demo.py', 'web/recording.js', 'web/recorded.html', 'benchmarks/live_pair.py', '.github/workflows/live.yml', 'forkos/director/**', 'benchmarks/live_canary.py', 'benchmarks/live_light.py', 'requirements-live.txt', 'web/control.*', 'tests/test_director.py']
+    paths: ['benchmarks/live_report.py', 'benchmarks/audit_checks.py', 'benchmarks/export_demo.py', 'web/recording.js', 'web/recorded.html', 'benchmarks/live_pair.py', '.github/workflows/live.yml', 'forkos/director/**', 'benchmarks/live_canary.py', 'benchmarks/live_light.py', 'requirements-live.txt', 'web/control.*', 'tests/test_director.py']
 permissions:
   contents: read
 jobs:
@@ -76,3 +76,30 @@ jobs:
           name: live-${{ matrix.replicate }}
           path: results
           retention-days: 7
+  audit:
+    needs: [regression, live]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: live-*
+          path: evidence
+      - name: Verify measurements from all nine sessions
+        run: |
+          mkdir review
+          python -m benchmarks.live_report evidence --output review/summary.json
+          python -m benchmarks.export_demo evidence/live-2 "$GITHUB_RUN_ID" --output review/ForkOS-demo.html
+          python -m benchmarks.audit_checks evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ForkOS-review
+          path: review/
+          if-no-files-found: error
+          retention-days: 14

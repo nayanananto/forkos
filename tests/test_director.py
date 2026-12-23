@@ -265,6 +265,10 @@ def test_single_control_schema_and_no_arbitrary_action():
             assert "observations" in context
             enum = schema["properties"]["action"]["enum"]
             assert context["available_actions"] == enum
+            assert "fps >= 76" in context["constraints"]
+            assert "threads" in context["adjustable_controls"]
+            assert "input_ceiling_fps" in context["adjustable_controls"]
+            assert "uncertain" in schema["properties"]["binding_control"]["enum"]
             assert "hold" in enum and "input_ceiling_fps=180" in enum
             assert "input_ceiling_fps=55" not in enum
             assert not any(v.startswith("compression=") for v in enum)
