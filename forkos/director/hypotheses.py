@@ -1,7 +1,8 @@
 """Test competing explanations using only this incident's measured evidence."""
 
+from .forecast import evaluate
 from .model import object_schema
-from .pointwise import evaluate, inputs
+from .pointwise import inputs
 from .review import evidence, options, summarize
 from .selection import comparison
 

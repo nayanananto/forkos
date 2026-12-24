@@ -127,7 +127,7 @@ def setup(tmp, home):
                 "archive_sha256": ARCHIVE,
                 "strategy": "order_check"
                 if ORDER_DATA
-                else "pointwise"
+                else "pointwise_forecast"
                 if HYPOTHESES
                 else "extended_exports"
                 if EXTENDED

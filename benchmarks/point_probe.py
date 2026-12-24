@@ -5,7 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from forkos.director.pointwise import evaluate, inputs
+from forkos.director.forecast import evaluate
+from forkos.director.pointwise import inputs
 
 
 def live_pairs(logs):

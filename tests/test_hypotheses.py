@@ -7,8 +7,8 @@ from contextlib import asynccontextmanager
 import pytest
 
 from benchmarks.blind_exports import GOAL
+from forkos.director.forecast import EVALUATE
 from forkos.director.hypotheses import DIAGNOSE, compare
-from forkos.director.pointwise import EVALUATE
 from forkos.director.session import Director
 
 
@@ -35,12 +35,7 @@ def test_retry_from_evidence(tmp_path):
             assert system == EVALUATE
             assert "candidates" not in context and "action" not in schema["properties"]
             good = context["experiment"]["action"] == ("pool=4" if retry else "pool=1")
-            return {
-                "expected_value": 250,
-                "all_pass_pct": 80 if good else 20,
-                "new_violation_pct": 10,
-                "confidence_pct": 70,
-            }
+            return {**context["current"]["measured"], "pss_mib": 250 if good else 380}
 
     @asynccontextmanager
     async def factory(_):
@@ -122,11 +117,11 @@ def test_direction_is_separate_from_goal(new_value, matched):
 def test_prompt_and_result_tampering_fails():
     import hashlib
 
-    from benchmarks.hypothesis_audit import POINTWISE, verify_test
+    from benchmarks.hypothesis_audit import FORECAST, verify_test
 
     assert [
         hashlib.sha256(prompt.encode()).hexdigest() for prompt in (DIAGNOSE, EVALUATE)
-    ] == list(POINTWISE.values())
+    ] == list(FORECAST.values())
     prediction = {"metric": "fps", "direction": "increase", "hypothesis": "primary"}
     action = {**prediction, "action": "threads=3"}
     diag = {"primary": "Test parallelism."}
@@ -199,10 +194,11 @@ def test_structured_contract(fault):
                 }
             assert "action" not in schema["properties"]
             estimate = {
-                "expected_value": 21,
-                "all_pass_pct": 30,
-                "new_violation_pct": 10,
-                "confidence_pct": 50,
+                "fps": 30,
+                "pss_mib": 250,
+                "p95_ms": 20,
+                "cpu_pct": 20,
+                "errors": 0,
             }
             if fault == "unproposed":
                 estimate["action"] = "threads=6"
@@ -211,7 +207,19 @@ def test_structured_contract(fault):
     task = propose(
         Fake(),
         GOAL,
-        [{"config": BASE, "metrics": {"fps": 20}, "failed": ["min_fps"]}],
+        [
+            {
+                "config": BASE,
+                "metrics": {
+                    "fps": 20,
+                    "pss_mib": 250,
+                    "p95_ms": 20,
+                    "cpu_pct": 20,
+                    "errors": 0,
+                },
+                "failed": ["min_fps"],
+            }
+        ],
         [],
         {"load": "normal", "screening": [], "preceding_windows": [], "experiments": []},
     )
@@ -419,16 +427,12 @@ def test_probe_calls_the_model_in_both_orders():
             assert "candidates" not in context and "experiment" in context
             name = context["experiment"]["action"]
             seen.append(name)
-            return {
-                "expected_value": 7,
-                "all_pass_pct": 25 if name == "u=1" else 90,
-                "new_violation_pct": 8,
-                "confidence_pct": 75,
-            }
+            return {"z": 7 if name == "v=1" else 5}
 
     req = [
         {
             "metric": "z",
+            "limits": ["z >= 7"],
             "current": {"measured": {"z": 5}},
             "experiment": {"service": "s", "action": name},
         }
@@ -468,11 +472,14 @@ def test_invalid_single_estimate_fails_closed(name, value):
         score(response)
 
 
-def test_replay_audit_distinguishes_actions_and_holds():
+def test_replay_audit_distinguishes_actions_and_holds(monkeypatch):
     import io
 
     from benchmarks.point_probe import probe
     from benchmarks.point_report import verify_replays
+    from forkos.director import pointwise
+
+    monkeypatch.setattr("benchmarks.point_probe.evaluate", pointwise.evaluate)
 
     class Fake:
         async def complete(self, system, context, schema):
@@ -510,3 +517,32 @@ def test_replay_audit_distinguishes_actions_and_holds():
     records[0]["input_sha256"] = "unknown"
     with pytest.raises(ValueError, match="mismatch"):
         verify_replays([(p, None) for p in requests], records)
+
+
+def test_forecast_preserves_every_constraint_and_abstains_on_ties():
+    from forkos.director.forecast import decide
+
+    pair = [
+        {
+            "limits": ["throughput >= 20", "delay <= 10"],
+            "metric": "delay",
+            "current": {"measured": {"throughput": 23, "delay": 20}},
+            "experiment": {"action": name, "service": "s"},
+        }
+        for name in ("workers=2", "queue=3")
+    ]
+    risky = {"throughput": 5, "delay": 8}
+    better = {"throughput": 22, "delay": 12}
+    assert decide(pair, [risky, better])["action"] == "queue=3"
+    assert decide(pair, [risky, better]) == decide(pair[::-1], [better, risky])
+    assert decide(pair, [better, better])["action"] == "hold"
+    assert (
+        decide(
+            pair, [{"throughput": 21, "delay": 21}, {"throughput": 18, "delay": 26}]
+        )["action"]
+        == "hold"
+    )
+    with pytest.raises(ValueError):
+        decide(pair, [better, {"throughput": 10}])
+    with pytest.raises(ValueError):
+        decide(pair, [risky, {"throughput": 15, "delay": float("inf")}])
