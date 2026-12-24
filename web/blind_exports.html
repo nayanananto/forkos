@@ -76,6 +76,28 @@ const [data,prompts]=/*DATA*/;
 const $=id=>document.getElementById(id), names=['Adaptive','Adaptive + Qwen'],colors=['#b4521d','#08766d'];
 let which=0,arms=[];
 $('scrub').max=data.windows;$('scrub').value=data.windows;
+function measuredChecks(c){
+ const intro=$('orderIntro');intro.hidden=false;
+ intro.textContent='The model proposed two settings per review. Linux completed '+c.completed+' pairs of tests. The live choice agreed with the measured limits in '+c.live_matches+' of '+c.completed+' completed pairs. ';
+ const link=document.createElement('a');link.href='#countercheck';link.textContent='Check both orders';intro.append(link);
+ $('countercheck').hidden=false;
+ $('countercheck').querySelector('p').textContent='After all live sessions, Qwen received the same measurements twice in opposite orders. It first voted on each anonymous result separately, then made a direct choice with both results visible. These checks did not change Linux settings.';
+ const div=document.createElement('div');div.className='scroll';
+ div.innerHTML='<table><thead><tr><th>Trial</th><th>First result</th><th>Second result</th><th>Separate votes</th><th>Direct choice</th><th>Meets limits</th></tr></thead><tbody></tbody></table>';
+ for(const r of c.replays){
+   const tr=document.createElement('tr');
+   for(const v of [r.session,...r.order,r.independent,r.paired,data.pairs[r.session-1].escalate.acceptable.join(' or ')]){
+     const cell=document.createElement('td');cell.textContent=v;tr.append(cell);
+   }
+   tr.children[3].className=r.independent_matched?'good':'miss';
+   tr.children[4].className=r.paired_matched?'good':'miss';
+   div.querySelector('tbody').append(tr);
+ }
+ $('checks').append(div);
+ const count=c.replays.length;
+ $('scoreRule').textContent='Separate votes matched the limits '+c.independent.matches+'/'+count+' times and stayed the same in '+c.independent.stable_pairs+'/'+c.completed+' pairs. Direct choices matched '+c.paired.matches+'/'+count+' times and stayed the same in '+c.paired.stable_pairs+'/'+c.completed+' pairs. A hold matches the limits only if both tests missed a target.';
+}
+if(data.controlled)measuredChecks(data.controlled);
 if(data.pointwise){
  $('countercheck').hidden=false;
  const checks=data.pointwise;
@@ -158,7 +180,7 @@ function paint(){
    const s=a.samples[slot],m=s.metrics;
    out+='<circle cx="'+x(slot)+'" cy="'+y(m.pss_mib)+'" r="5" stroke="white" stroke-width="1.5" fill="'+color+'"/>';
    const box=document.createElement('div');box.className='block';
-   const fields=[['Peak PSS',m.pss_mib+' MiB'],['Cached reports',m.entries+' / '+s.config.cache],['Video · API p95',m.fps+' FPS · '+m.p95_ms+' ms'],['CPU · errors',m.cpu_pct+'% · '+m.errors],['Settings by',s.source==='llm'?'Qwen':'Feedback']];
+   const fields=[['Peak PSS',m.pss_mib+' MiB'],['Cached reports',m.entries+' / '+s.config.cache],['Video · API p95',m.fps+' FPS · '+m.p95_ms+' ms'],['CPU · errors',m.cpu_pct+'% · '+m.errors],['Settings by',s.source==='llm'?'Qwen':s.source==='system'?'System':'Feedback']];
    if(m.service_pss_mib){
      const mem=m.service_pss_mib;
      fields.splice(1,0,['API memory',mem.api.toFixed(1)+' MiB'],['Video memory',mem.video.toFixed(1)+' MiB'],['PostgreSQL',mem.postgres.toFixed(1)+' MiB']);
@@ -168,8 +190,42 @@ function paint(){
  });
  $('chart').innerHTML=out;$('counter').textContent=(slot+1)+' / '+data.windows;
 }
+function showMeasuredTrials(section,a){
+ if(!a.trials.length)return;
+ const el=(tag,parent,content)=>{
+   const x=document.createElement(tag);x.textContent=content;parent.append(x);return x;
+ };
+ const paper=el('article',section,'');
+ el('h3',paper,'What Qwen tested');
+ el('p',paper,'Each temporary change started with an empty response cache and the same request sequence. Linux restored the prior settings after each test. The model saw only the limits and the two readings after four warmup windows.');
+ const labels={fps:'Video (FPS)',p95_ms:'API p95 (ms)',cpu_pct:'CPU (%)',pss_mib:'Memory (MiB)',errors:'Errors'};
+ for(const t of a.trials){
+   const box=el('div',paper,'');box.className='candidate'+(a.chosen===t.action?' picked':'');
+   el('b',box,t.action+'  ·  '+(t.eligible?'Both windows passed':'Missed '+t.failed.join(', ')));
+   const vote=t.vote;
+   el('p',box,vote?'Qwen voted to '+vote.decision+'. Reported violations · '+(vote.violations.join(', ')||'none'):'No vote recorded');
+   if(vote&&(vote.decision==='deploy')!==t.eligible){
+     const note=el('b',box,t.eligible?'Rejected despite passing all limits':'Approved despite missing a limit');
+     note.style.color='var(--base)';
+   }
+   for(const m of t.readings.measurements){
+     const line=el('div',box,'');line.className='row';
+     el('span',line,labels[m.metric]+('minimum' in m?' ≥ '+m.minimum:' ≤ '+m.maximum));
+     const values=el('span',line,m.readings.join('  /  '));
+     if(t.failed.includes(m.metric))values.style.color='var(--base)';
+   }
+   const controls=el('div',box,'');controls.className='buttons';
+   for(const win of t.seq){
+     const btn=el('button',controls,'Window '+win);
+     btn.onclick=()=>{$('scrub').value=win;paint();$('chart').scrollIntoView({block:'center'})};
+   }
+ }
+ el('strong',paper,'Live choice · '+(a.chosen||'No decision'));
+ el('p',paper,'Only one deploy vote triggers a change. Two approvals or two rejections keep the original settings. The pass labels here were calculated offline. Temporary trials do not count as recoveries.');
+}
 function showTests(messages,a){
  const section=$('trials');section.replaceChildren();
+ if(data.controlled)return showMeasuredTrials(section,a);
  const outcomes=[...(a.experiments||[])];
  const scores=data.pointwise?[...(a.decisions||[])]:[];
  for(const [index,m] of messages.entries()){
@@ -275,6 +331,7 @@ function choose(idx){
  $('legend').innerHTML=arms.map((a,i)=>'<span><b style="border-color:'+colors[arms.length===1?1:i]+'"></b>'+(arms.length===1?'Healthy control':names[i])+' · '+a.final_passes+'/5 final passes</span>').join('');
  $('decision').textContent=p?'Trial '+(idx+1)+' · '+(p.rescued?'Verified model recovery':'No verified model recovery'):'Healthy control · Eight recurring keys';
  $('sub').textContent='Model reviews '+a.reviews+' · Applied changes by Qwen '+a.applied.length+' · Rollbacks '+a.rollbacks;
+ if(data.controlled)$('sub').textContent='Model reviews '+a.reviews+' · Temporary tests '+a.trials.length+' · Deployments '+a.applied.length+' · Rollbacks '+a.rollbacks;
  $('trace').replaceChildren();
  a.events.forEach(e=>{
    const li=document.createElement('li'),t=document.createElement('span');t.textContent=e.t.toFixed(1)+' s';

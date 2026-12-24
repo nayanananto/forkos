@@ -163,6 +163,7 @@ class Director:
             "events": list(self.events),
             "pressure_seconds": max(0, round(self.until - time.monotonic())),
             "review": self.review,
+            "trial_stage": self.pair.stage if self.pair else None,
             "profiles": len(self.profiles),
         }
 

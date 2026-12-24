@@ -24,7 +24,7 @@
 <main class="wrap">
 <div class="heading"><h1>Live priorities</h1><span class="state" id="health" role="status">Offline</span><span id="time"></span></div>
 <div class="modebar">
-<div id="strategy" role="group" aria-label="Tuning strategy for next session"><button data-strategy="hybrid" aria-pressed="true">Hybrid</button><button data-strategy="parallel" aria-pressed="false" title="Keep feedback running during model review">Parallel</button><button data-strategy="traditional" aria-pressed="false">Traditional only</button><button data-strategy="adaptive" aria-pressed="false" title="Choose a feasible input cap and estimate resource needs">Adaptive</button><button data-strategy="adaptive_parallel" aria-pressed="false" title="Run adaptive feedback alongside a model review">Adaptive + LLM</button><button data-strategy="hypothesis" aria-pressed="false" title="After two failed corrections, test competing explanations and measure the result">Hypotheses</button></div>
+<div id="strategy" role="group" aria-label="Tuning strategy for next session"><button data-strategy="hybrid" aria-pressed="true">Hybrid</button><button data-strategy="parallel" aria-pressed="false" title="Keep feedback running during model review">Parallel</button><button data-strategy="traditional" aria-pressed="false">Traditional only</button><button data-strategy="adaptive" aria-pressed="false" title="Choose a feasible input cap and estimate resource needs">Adaptive</button><button data-strategy="adaptive_parallel" aria-pressed="false" title="Run adaptive feedback alongside a model review">Adaptive + LLM</button><button data-strategy="hypothesis" aria-pressed="false" title="After two failed corrections, test competing explanations and measure the result">Hypotheses</button><button data-strategy="controlled" aria-pressed="false" title="Run two temporary Linux trials and vote on the measured results">Live trials</button></div>
 <span id="readiness" aria-live="polite">Checking local model…</span>
 <a href="/control/recorded" id="demoLink" class="secondary" target="_blank" rel="noopener">Recorded demo <svg><use href="#arrow"/></svg></a>
 </div>
@@ -43,7 +43,7 @@
 <div class="line"><h2>Workload telemetry</h2><span id="measure"></span></div>
 <div id="plots"></div>
 <div id="handoff">
-<div class="line"><h3>Decision history</h3><div class="key"><span>Traditional</span><span id="bothKey" hidden>Both</span><span>LLM</span></div></div>
+<div class="line"><h3>Decision history</h3><div class="key"><span>Traditional</span><span id="testKey" hidden>Trial</span><span id="bothKey" hidden>Both</span><span>LLM</span></div></div>
 <div id="strip" aria-label="Controller by sample, oldest first"></div><div class="axis"><span id="range">Waiting for samples</span><span>Now</span></div>
 </div>
 </section>

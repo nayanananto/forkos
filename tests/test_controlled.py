@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from benchmarks.blind_exports import GOAL
+from benchmarks.controlled_report import check_probe, oracle, select
 from forkos.director.controlled import ASSESS
 from forkos.director.hypotheses import DIAGNOSE
 from forkos.director.session import Director
@@ -17,6 +18,7 @@ from forkos.director.session import Director
     "mode", ["correct", "wrong", "neither", "both", "stale", "blocked"]
 )
 def test_trial_lifecycle(tmp_path, reverse, mode):
+    stages = set()
     writes = []
     requests = []
 
@@ -102,6 +104,7 @@ def test_trial_lifecycle(tmp_path, reverse, mode):
     class Lab(Director):
         async def tick(self, row):
             await super().tick(row)
+            stages.add(self.view()["trial_stage"])
             if mode == "stale" and self.pair and self.pair.stage == "measuring":
                 await self.stop()
             if row["seq"] >= 44:
@@ -135,7 +138,42 @@ def test_trial_lifecycle(tmp_path, reverse, mode):
         if mode == "blocked":
             assert not any(reset for _, reset in writes)
         return
+    assert {"measuring", "restoring", "judging"} <= stages
+    assert lab.view()["trial_stage"] is None
     assert len(requests) == len(tests) == 2
+    acks = [
+        row["event"]["detail"]["readback"]
+        for row in rows
+        if row["kind"] == "event" and "readback" in row["event"]["detail"]
+    ]
+    proposal = next(
+        r["event"]["detail"]["proposal"]
+        for r in rows
+        if r["kind"] == "event" and r["event"]["title"] == "Experiments nominated"
+    )
+    measured = [
+        check_probe(lab.history, item, writes[2][0], probe, acks)
+        for item, probe in zip(proposal["ranked"], tests, strict=True)
+    ]
+    assert oracle(measured) == ["pool=4"]
+    assert oracle([item for item in measured if not item["eligible"]]) == ["hold"]
+    ballots = next(
+        r["event"]["detail"]["proposal"]["ballots"]
+        for r in rows
+        if r["kind"] == "event" and r["event"]["title"] == "Model returned"
+    )
+    assert select(ballots) == {"correct": "pool=4", "wrong": "pool=1"}.get(mode, "hold")
+    first = proposal["ranked"][0]
+    with pytest.raises(ValueError, match="Altered measurement"):
+        check_probe(lab.history, first, writes[2][0], {**tests[0], "seq": [1, 2]}, acks)
+    with pytest.raises(ValueError, match="Wrong origin"):
+        check_probe(
+            lab.history,
+            first,
+            writes[2][0],
+            tests[0],
+            [{**ack, "trace_reset": False} for ack in acks],
+        )
     assert [t["config"]["pool"] for t in tests] == ([4, 1] if reverse else [1, 4])
     assert [i for i, (_, reset) in enumerate(writes) if reset] == [3, 5]
     assert writes[4] == writes[6] == writes[2]

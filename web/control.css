@@ -113,9 +113,10 @@ footer{padding:20px 3px 30px;display:block}footer span{margin:0 6px}
 @media(max-width:399px){#strategy button{padding:0 7px}#demoLink{height:32px;padding:0 7px}#demoLink svg{display:none}}
 
 #strip .overlap{background:linear-gradient(#159586 0 47%,#fff 47% 53%,#845bd7 53%)}
+#testKey{color:#946019}#strip .system{background:#c78427}
 #bothKey{color:#3e5072}
 #bothKey::before{background:linear-gradient(#159586 50%,#845bd7 50%)}
 #bothKey[hidden]{display:none}
 #actor.parallel .switch>svg{display:none}
 #actor.parallel .switch{gap:6px}
-@media(max-width:560px){#strategy{display:grid;grid-template-columns:repeat(3,1fr);width:100%}#strategy button{font-size:11px;padding:0 4px}.key{gap:6px}.key span{font-size:11px}}
+@media(max-width:560px){#strategy [data-strategy=controlled]{grid-column:1/-1}#strategy{display:grid;grid-template-columns:repeat(3,1fr);width:100%}#strategy button{font-size:11px;padding:0 4px}.key{gap:6px}.key span{font-size:11px}}

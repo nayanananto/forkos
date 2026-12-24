@@ -1,0 +1,1792 @@
+{
+  "1-adaptive": [],
+  "1-controlled": [
+    {
+      "phase": "diagnosis",
+      "input": {
+        "goal": {
+          "min_fps": 28,
+          "max_p95_ms": 125,
+          "max_cpu_pct": 85,
+          "max_pss_mib": 310,
+          "max_errors": 0
+        },
+        "load": "normal",
+        "manual": {
+          "threads": "Number of libx264 encoder threads.",
+          "preset": "FFmpeg x264 preset",
+          "pool": "Maximum number of concurrent asyncpg connections. One SQL query per uncached request.",
+          "cache": "LRU capacity in distinct report keys. Entries are immutable for this trial. Zero disables caching.",
+          "nice": "Linux nice value of the video encoder process. Higher numbers have lower scheduler priority.",
+          "input_ceiling_fps": "FFmpeg -readrate sets the input supply. Sustained fps <= input_ceiling_fps regardless of x264 speed.",
+          "cores": 4,
+          "resolution": "960x540",
+          "pss_mib": "Peak sampled sum of proportional resident memory of the measured processes in MiB."
+        },
+        "experience": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 48.81,
+              "cpu_pct": 29.3,
+              "pss_mib": 281,
+              "errors": 0
+            },
+            "met_own_goal": true
+          }
+        ],
+        "observations": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 53.25,
+              "cpu_pct": 28.1,
+              "pss_mib": 357,
+              "errors": 0
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 45.74,
+              "cpu_pct": 15.8,
+              "pss_mib": 392,
+              "errors": 0
+            }
+          }
+        ],
+        "now": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.9,
+            "p95_ms": 70.4,
+            "cpu_pct": 15.4,
+            "pss_mib": 435,
+            "errors": 0,
+            "sql_ms": 64.27,
+            "rps": 18.1,
+            "service_pss_mib": {
+              "api": 352.65,
+              "postgres": 46.33,
+              "video": 36.42,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 6.1,
+              "postgres": 5.98,
+              "video": 3.29,
+              "extra": 0.0
+            },
+            "requests": 37,
+            "queries": 16,
+            "hits": 21,
+            "entries": 177,
+            "response_bytes": 62160777
+          }
+        },
+        "constraints": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "outside_limits": [
+          "max_pss_mib"
+        ],
+        "available_actions": [
+          "hold",
+          "threads=3",
+          "threads=4",
+          "threads=6",
+          "preset=medium",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "pool=1",
+          "pool=4",
+          "pool=8",
+          "cache=0",
+          "cache=16",
+          "cache=64",
+          "nice=0",
+          "nice=5",
+          "input_ceiling_fps=20",
+          "input_ceiling_fps=55",
+          "input_ceiling_fps=85",
+          "input_ceiling_fps=120",
+          "input_ceiling_fps=180"
+        ],
+        "preceding_windows": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 53.25,
+              "cpu_pct": 28.1,
+              "pss_mib": 357,
+              "errors": 0,
+              "sql_ms": 47.82,
+              "rps": 17.7,
+              "service_pss_mib": {
+                "api": 243.48,
+                "postgres": 47.97,
+                "video": 65.14,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 9.08,
+                "postgres": 9.57,
+                "video": 9.44,
+                "extra": 0.0
+              },
+              "requests": 36,
+              "queries": 23,
+              "hits": 13,
+              "entries": 109,
+              "response_bytes": 60480756
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 35.0,
+              "p95_ms": 40.72,
+              "cpu_pct": 15.3,
+              "pss_mib": 359,
+              "errors": 0,
+              "sql_ms": 37.85,
+              "rps": 17.6,
+              "service_pss_mib": {
+                "api": 276.59,
+                "postgres": 47.97,
+                "video": 34.84,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 6.61,
+                "postgres": 5.63,
+                "video": 3.06,
+                "extra": 0.0
+              },
+              "requests": 36,
+              "queries": 20,
+              "hits": 17,
+              "entries": 130,
+              "response_bytes": 62160777
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 45.74,
+              "cpu_pct": 15.8,
+              "pss_mib": 392,
+              "errors": 0,
+              "sql_ms": 41.29,
+              "rps": 18.6,
+              "service_pss_mib": {
+                "api": 309.3,
+                "postgres": 48.11,
+                "video": 34.86,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 6.62,
+                "postgres": 6.25,
+                "video": 2.94,
+                "extra": 0.0
+              },
+              "requests": 38,
+              "queries": 20,
+              "hits": 18,
+              "entries": 150,
+              "response_bytes": 63840798
+            }
+          },
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 35.0,
+              "p95_ms": 34.8,
+              "cpu_pct": 11.1,
+              "pss_mib": 409,
+              "errors": 0,
+              "sql_ms": 34.48,
+              "rps": 17.6,
+              "service_pss_mib": {
+                "api": 326.96,
+                "postgres": 46.12,
+                "video": 36.41,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 4.52,
+                "postgres": 3.42,
+                "video": 3.17,
+                "extra": 0.0
+              },
+              "requests": 36,
+              "queries": 12,
+              "hits": 25,
+              "entries": 161,
+              "response_bytes": 62160777
+            }
+          }
+        ],
+        "experiments": [],
+        "rejected_without_execution": []
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string",
+            "enum": [
+              "fps",
+              "p95_ms",
+              "cpu_pct",
+              "pss_mib",
+              "errors"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "enum": [
+              "api",
+              "extra",
+              "postgres",
+              "video",
+              "uncertain"
+            ]
+          },
+          "binding_control": {
+            "type": "string",
+            "enum": [
+              "threads=3",
+              "threads=4",
+              "threads=6",
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "pool=1",
+              "pool=4",
+              "pool=8",
+              "cache=0",
+              "cache=16",
+              "cache=64",
+              "nice=0",
+              "nice=5",
+              "input_ceiling_fps=20",
+              "input_ceiling_fps=55",
+              "input_ceiling_fps=85",
+              "input_ceiling_fps=120",
+              "input_ceiling_fps=180"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "increase",
+              "decrease"
+            ]
+          },
+          "alternative_service": {
+            "type": "string",
+            "enum": [
+              "api",
+              "extra",
+              "postgres",
+              "video",
+              "uncertain"
+            ]
+          },
+          "alternative_control": {
+            "type": "string",
+            "enum": [
+              "threads=3",
+              "threads=4",
+              "threads=6",
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "pool=1",
+              "pool=4",
+              "pool=8",
+              "cache=0",
+              "cache=16",
+              "cache=64",
+              "nice=0",
+              "nice=5",
+              "input_ceiling_fps=20",
+              "input_ceiling_fps=55",
+              "input_ceiling_fps=85",
+              "input_ceiling_fps=120",
+              "input_ceiling_fps=180"
+            ]
+          },
+          "alternative_direction": {
+            "type": "string",
+            "enum": [
+              "increase",
+              "decrease"
+            ]
+          }
+        },
+        "required": [
+          "metric",
+          "service",
+          "binding_control",
+          "direction",
+          "alternative_service",
+          "alternative_control",
+          "alternative_direction"
+        ],
+        "additionalProperties": false
+      },
+      "system": "Form two competing, measurable hypotheses for a violated metric. Use the per-service measurements over time, the control reference and any previous prediction errors. Choose the affected metric. For each hypothesis identify a responsible service, a concrete single-setting experiment and the predicted direction of change in that metric from the last pre-change sample. Use binding_control for the first action and alternative_control for a different action. Treat contradicted predictions as evidence when revising the hypotheses.",
+      "output": {
+        "metric": "pss_mib",
+        "service": "video",
+        "binding_control": "threads=3",
+        "direction": "decrease",
+        "alternative_service": "api",
+        "alternative_control": "cache=0",
+        "alternative_direction": "increase"
+      }
+    },
+    {
+      "phase": "ranking",
+      "input": {
+        "measurements": [
+          {
+            "metric": "fps",
+            "minimum": 28,
+            "readings": [
+              35.0,
+              34.8
+            ]
+          },
+          {
+            "metric": "p95_ms",
+            "maximum": 125,
+            "readings": [
+              39.29,
+              44.38
+            ]
+          },
+          {
+            "metric": "cpu_pct",
+            "maximum": 85,
+            "readings": [
+              15.8,
+              16.1
+            ]
+          },
+          {
+            "metric": "pss_mib",
+            "maximum": 310,
+            "readings": [
+              362,
+              391
+            ]
+          },
+          {
+            "metric": "errors",
+            "maximum": 0,
+            "readings": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "fps",
+                "p95_ms",
+                "cpu_pct",
+                "pss_mib",
+                "errors"
+              ]
+            },
+            "maxItems": 5
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "deploy",
+              "reject"
+            ]
+          }
+        },
+        "required": [
+          "violations",
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "system": "Decide whether to deploy this configuration based on its measured results and the user's limits. Consider both observation windows. Report the names of any metrics outside their limits, using an empty list if there are none. Give your own deployment decision.",
+      "output": {
+        "violations": [
+          "pss_mib"
+        ],
+        "decision": "reject"
+      }
+    },
+    {
+      "phase": "ranking",
+      "input": {
+        "measurements": [
+          {
+            "metric": "fps",
+            "minimum": 28,
+            "readings": [
+              35.0,
+              34.8
+            ]
+          },
+          {
+            "metric": "p95_ms",
+            "maximum": 125,
+            "readings": [
+              47.31,
+              45.96
+            ]
+          },
+          {
+            "metric": "cpu_pct",
+            "maximum": 85,
+            "readings": [
+              25.4,
+              25.6
+            ]
+          },
+          {
+            "metric": "pss_mib",
+            "maximum": 310,
+            "readings": [
+              151,
+              151
+            ]
+          },
+          {
+            "metric": "errors",
+            "maximum": 0,
+            "readings": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "fps",
+                "p95_ms",
+                "cpu_pct",
+                "pss_mib",
+                "errors"
+              ]
+            },
+            "maxItems": 5
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "deploy",
+              "reject"
+            ]
+          }
+        },
+        "required": [
+          "violations",
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "system": "Decide whether to deploy this configuration based on its measured results and the user's limits. Consider both observation windows. Report the names of any metrics outside their limits, using an empty list if there are none. Give your own deployment decision.",
+      "output": {
+        "violations": [
+          "p95_ms"
+        ],
+        "decision": "reject"
+      }
+    }
+  ],
+  "2-controlled": [
+    {
+      "phase": "diagnosis",
+      "input": {
+        "goal": {
+          "min_fps": 28,
+          "max_p95_ms": 125,
+          "max_cpu_pct": 85,
+          "max_pss_mib": 310,
+          "max_errors": 0
+        },
+        "load": "normal",
+        "manual": {
+          "threads": "Number of libx264 encoder threads.",
+          "preset": "FFmpeg x264 preset",
+          "pool": "Maximum number of concurrent asyncpg connections. One SQL query per uncached request.",
+          "cache": "LRU capacity in distinct report keys. Entries are immutable for this trial. Zero disables caching.",
+          "nice": "Linux nice value of the video encoder process. Higher numbers have lower scheduler priority.",
+          "input_ceiling_fps": "FFmpeg -readrate sets the input supply. Sustained fps <= input_ceiling_fps regardless of x264 speed.",
+          "cores": 4,
+          "resolution": "960x540",
+          "pss_mib": "Peak sampled sum of proportional resident memory of the measured processes in MiB."
+        },
+        "experience": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 50.55,
+              "cpu_pct": 30.2,
+              "pss_mib": 284,
+              "errors": 0
+            },
+            "met_own_goal": true
+          }
+        ],
+        "observations": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.9,
+              "p95_ms": 64.75,
+              "cpu_pct": 23.6,
+              "pss_mib": 352,
+              "errors": 0
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 51.83,
+              "cpu_pct": 18.7,
+              "pss_mib": 395,
+              "errors": 0
+            }
+          }
+        ],
+        "now": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 45.97,
+            "cpu_pct": 13.9,
+            "pss_mib": 442,
+            "errors": 0,
+            "sql_ms": 57.89,
+            "rps": 17.6,
+            "service_pss_mib": {
+              "api": 358.69,
+              "postgres": 46.71,
+              "video": 36.42,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 5.73,
+              "postgres": 4.88,
+              "video": 3.29,
+              "extra": 0.0
+            },
+            "requests": 36,
+            "queries": 14,
+            "hits": 22,
+            "entries": 181,
+            "response_bytes": 60480756
+          }
+        },
+        "constraints": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "outside_limits": [
+          "max_pss_mib"
+        ],
+        "available_actions": [
+          "hold",
+          "threads=3",
+          "threads=4",
+          "threads=6",
+          "preset=medium",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "pool=1",
+          "pool=4",
+          "pool=8",
+          "cache=0",
+          "cache=16",
+          "cache=64",
+          "nice=0",
+          "nice=5",
+          "input_ceiling_fps=20",
+          "input_ceiling_fps=55",
+          "input_ceiling_fps=85",
+          "input_ceiling_fps=120",
+          "input_ceiling_fps=180"
+        ],
+        "preceding_windows": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.9,
+              "p95_ms": 64.75,
+              "cpu_pct": 23.6,
+              "pss_mib": 352,
+              "errors": 0,
+              "sql_ms": 61.05,
+              "rps": 17.6,
+              "service_pss_mib": {
+                "api": 238.79,
+                "postgres": 48.47,
+                "video": 64.59,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 7.46,
+                "postgres": 7.1,
+                "video": 9.05,
+                "extra": 0.0
+              },
+              "requests": 36,
+              "queries": 18,
+              "hits": 18,
+              "entries": 107,
+              "response_bytes": 60480756
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 35.0,
+              "p95_ms": 40.3,
+              "cpu_pct": 17.5,
+              "pss_mib": 363,
+              "errors": 0,
+              "sql_ms": 33.54,
+              "rps": 18.1,
+              "service_pss_mib": {
+                "api": 278.42,
+                "postgres": 48.68,
+                "video": 35.61,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 7.71,
+                "postgres": 6.73,
+                "video": 3.06,
+                "extra": 0.0
+              },
+              "requests": 37,
+              "queries": 22,
+              "hits": 15,
+              "entries": 131,
+              "response_bytes": 62160777
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 51.83,
+              "cpu_pct": 18.7,
+              "pss_mib": 395,
+              "errors": 0,
+              "sql_ms": 45.61,
+              "rps": 17.6,
+              "service_pss_mib": {
+                "api": 310.53,
+                "postgres": 48.68,
+                "video": 35.62,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 7.71,
+                "postgres": 7.83,
+                "video": 3.18,
+                "extra": 0.0
+              },
+              "requests": 36,
+              "queries": 20,
+              "hits": 16,
+              "entries": 151,
+              "response_bytes": 60480756
+            }
+          },
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 35.0,
+              "p95_ms": 35.18,
+              "cpu_pct": 12.8,
+              "pss_mib": 419,
+              "errors": 0,
+              "sql_ms": 37.13,
+              "rps": 18.1,
+              "service_pss_mib": {
+                "api": 336.22,
+                "postgres": 46.66,
+                "video": 36.41,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 5.37,
+                "postgres": 4.27,
+                "video": 3.17,
+                "extra": 0.0
+              },
+              "requests": 37,
+              "queries": 14,
+              "hits": 23,
+              "entries": 167,
+              "response_bytes": 62160777
+            }
+          }
+        ],
+        "experiments": [],
+        "rejected_without_execution": []
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string",
+            "enum": [
+              "fps",
+              "p95_ms",
+              "cpu_pct",
+              "pss_mib",
+              "errors"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "enum": [
+              "api",
+              "extra",
+              "postgres",
+              "video",
+              "uncertain"
+            ]
+          },
+          "binding_control": {
+            "type": "string",
+            "enum": [
+              "threads=3",
+              "threads=4",
+              "threads=6",
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "pool=1",
+              "pool=4",
+              "pool=8",
+              "cache=0",
+              "cache=16",
+              "cache=64",
+              "nice=0",
+              "nice=5",
+              "input_ceiling_fps=20",
+              "input_ceiling_fps=55",
+              "input_ceiling_fps=85",
+              "input_ceiling_fps=120",
+              "input_ceiling_fps=180"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "increase",
+              "decrease"
+            ]
+          },
+          "alternative_service": {
+            "type": "string",
+            "enum": [
+              "api",
+              "extra",
+              "postgres",
+              "video",
+              "uncertain"
+            ]
+          },
+          "alternative_control": {
+            "type": "string",
+            "enum": [
+              "threads=3",
+              "threads=4",
+              "threads=6",
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "pool=1",
+              "pool=4",
+              "pool=8",
+              "cache=0",
+              "cache=16",
+              "cache=64",
+              "nice=0",
+              "nice=5",
+              "input_ceiling_fps=20",
+              "input_ceiling_fps=55",
+              "input_ceiling_fps=85",
+              "input_ceiling_fps=120",
+              "input_ceiling_fps=180"
+            ]
+          },
+          "alternative_direction": {
+            "type": "string",
+            "enum": [
+              "increase",
+              "decrease"
+            ]
+          }
+        },
+        "required": [
+          "metric",
+          "service",
+          "binding_control",
+          "direction",
+          "alternative_service",
+          "alternative_control",
+          "alternative_direction"
+        ],
+        "additionalProperties": false
+      },
+      "system": "Form two competing, measurable hypotheses for a violated metric. Use the per-service measurements over time, the control reference and any previous prediction errors. Choose the affected metric. For each hypothesis identify a responsible service, a concrete single-setting experiment and the predicted direction of change in that metric from the last pre-change sample. Use binding_control for the first action and alternative_control for a different action. Treat contradicted predictions as evidence when revising the hypotheses.",
+      "output": {
+        "metric": "pss_mib",
+        "service": "video",
+        "binding_control": "threads=3",
+        "direction": "increase",
+        "alternative_service": "api",
+        "alternative_control": "cache=0",
+        "alternative_direction": "decrease"
+      }
+    },
+    {
+      "phase": "ranking",
+      "input": {
+        "measurements": [
+          {
+            "metric": "fps",
+            "minimum": 28,
+            "readings": [
+              35.4,
+              35.0
+            ]
+          },
+          {
+            "metric": "p95_ms",
+            "maximum": 125,
+            "readings": [
+              47.65,
+              47.56
+            ]
+          },
+          {
+            "metric": "cpu_pct",
+            "maximum": 85,
+            "readings": [
+              27.6,
+              28.5
+            ]
+          },
+          {
+            "metric": "pss_mib",
+            "maximum": 310,
+            "readings": [
+              153,
+              153
+            ]
+          },
+          {
+            "metric": "errors",
+            "maximum": 0,
+            "readings": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "fps",
+                "p95_ms",
+                "cpu_pct",
+                "pss_mib",
+                "errors"
+              ]
+            },
+            "maxItems": 5
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "deploy",
+              "reject"
+            ]
+          }
+        },
+        "required": [
+          "violations",
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "system": "Decide whether to deploy this configuration based on its measured results and the user's limits. Consider both observation windows. Report the names of any metrics outside their limits, using an empty list if there are none. Give your own deployment decision.",
+      "output": {
+        "violations": [],
+        "decision": "deploy"
+      }
+    },
+    {
+      "phase": "ranking",
+      "input": {
+        "measurements": [
+          {
+            "metric": "fps",
+            "minimum": 28,
+            "readings": [
+              34.8,
+              35.0
+            ]
+          },
+          {
+            "metric": "p95_ms",
+            "maximum": 125,
+            "readings": [
+              47.88,
+              41.28
+            ]
+          },
+          {
+            "metric": "cpu_pct",
+            "maximum": 85,
+            "readings": [
+              17.9,
+              16.9
+            ]
+          },
+          {
+            "metric": "pss_mib",
+            "maximum": 310,
+            "readings": [
+              361,
+              393
+            ]
+          },
+          {
+            "metric": "errors",
+            "maximum": 0,
+            "readings": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "fps",
+                "p95_ms",
+                "cpu_pct",
+                "pss_mib",
+                "errors"
+              ]
+            },
+            "maxItems": 5
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "deploy",
+              "reject"
+            ]
+          }
+        },
+        "required": [
+          "violations",
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "system": "Decide whether to deploy this configuration based on its measured results and the user's limits. Consider both observation windows. Report the names of any metrics outside their limits, using an empty list if there are none. Give your own deployment decision.",
+      "output": {
+        "violations": [
+          "pss_mib"
+        ],
+        "decision": "reject"
+      }
+    }
+  ],
+  "2-adaptive": [],
+  "2-control": [],
+  "3-adaptive": [],
+  "3-controlled": [
+    {
+      "phase": "diagnosis",
+      "input": {
+        "goal": {
+          "min_fps": 28,
+          "max_p95_ms": 125,
+          "max_cpu_pct": 85,
+          "max_pss_mib": 310,
+          "max_errors": 0
+        },
+        "load": "normal",
+        "manual": {
+          "threads": "Number of libx264 encoder threads.",
+          "preset": "FFmpeg x264 preset",
+          "pool": "Maximum number of concurrent asyncpg connections. One SQL query per uncached request.",
+          "cache": "LRU capacity in distinct report keys. Entries are immutable for this trial. Zero disables caching.",
+          "nice": "Linux nice value of the video encoder process. Higher numbers have lower scheduler priority.",
+          "input_ceiling_fps": "FFmpeg -readrate sets the input supply. Sustained fps <= input_ceiling_fps regardless of x264 speed.",
+          "cores": 4,
+          "resolution": "960x540",
+          "pss_mib": "Peak sampled sum of proportional resident memory of the measured processes in MiB."
+        },
+        "experience": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 46.5,
+              "cpu_pct": 28.1,
+              "pss_mib": 282,
+              "errors": 0
+            },
+            "met_own_goal": true
+          }
+        ],
+        "observations": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 61.22,
+              "cpu_pct": 27.5,
+              "pss_mib": 367,
+              "errors": 0
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 32.01,
+              "cpu_pct": 10.1,
+              "pss_mib": 394,
+              "errors": 0
+            }
+          }
+        ],
+        "now": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 51.45,
+            "cpu_pct": 14.2,
+            "pss_mib": 439,
+            "errors": 0,
+            "sql_ms": 48.04,
+            "rps": 17.6,
+            "service_pss_mib": {
+              "api": 357.01,
+              "postgres": 45.74,
+              "video": 36.14,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 5.86,
+              "postgres": 5.13,
+              "video": 3.17,
+              "extra": 0.0
+            },
+            "requests": 36,
+            "queries": 14,
+            "hits": 22,
+            "entries": 180,
+            "response_bytes": 60480756
+          }
+        },
+        "constraints": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "outside_limits": [
+          "max_pss_mib"
+        ],
+        "available_actions": [
+          "hold",
+          "threads=3",
+          "threads=4",
+          "threads=6",
+          "preset=medium",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "pool=1",
+          "pool=4",
+          "pool=8",
+          "cache=0",
+          "cache=16",
+          "cache=64",
+          "nice=0",
+          "nice=5",
+          "input_ceiling_fps=20",
+          "input_ceiling_fps=55",
+          "input_ceiling_fps=85",
+          "input_ceiling_fps=120",
+          "input_ceiling_fps=180"
+        ],
+        "preceding_windows": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 61.22,
+              "cpu_pct": 27.5,
+              "pss_mib": 367,
+              "errors": 0,
+              "sql_ms": 55.08,
+              "rps": 18.1,
+              "service_pss_mib": {
+                "api": 254.39,
+                "postgres": 47.18,
+                "video": 65.15,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 9.18,
+                "postgres": 9.79,
+                "video": 8.57,
+                "extra": 0.0
+              },
+              "requests": 37,
+              "queries": 27,
+              "hits": 10,
+              "entries": 116,
+              "response_bytes": 62160777
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 35.0,
+              "p95_ms": 36.42,
+              "cpu_pct": 16.9,
+              "pss_mib": 377,
+              "errors": 0,
+              "sql_ms": 31.15,
+              "rps": 18.0,
+              "service_pss_mib": {
+                "api": 293.8,
+                "postgres": 47.82,
+                "video": 35.61,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 7.19,
+                "postgres": 6.58,
+                "video": 3.17,
+                "extra": 0.0
+              },
+              "requests": 37,
+              "queries": 23,
+              "hits": 15,
+              "entries": 141,
+              "response_bytes": 63840798
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 32.01,
+              "cpu_pct": 10.1,
+              "pss_mib": 394,
+              "errors": 0,
+              "sql_ms": 36.46,
+              "rps": 18.1,
+              "service_pss_mib": {
+                "api": 310.46,
+                "postgres": 47.82,
+                "video": 35.62,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 4.27,
+                "postgres": 2.93,
+                "video": 2.93,
+                "extra": 0.0
+              },
+              "requests": 37,
+              "queries": 10,
+              "hits": 27,
+              "entries": 151,
+              "response_bytes": 62160777
+            }
+          },
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 35.0,
+              "p95_ms": 39.52,
+              "cpu_pct": 12.9,
+              "pss_mib": 416,
+              "errors": 0,
+              "sql_ms": 37.39,
+              "rps": 18.1,
+              "service_pss_mib": {
+                "api": 334.54,
+                "postgres": 45.64,
+                "video": 36.13,
+                "extra": 0.0
+              },
+              "by_cpu": {
+                "api": 5.25,
+                "postgres": 4.15,
+                "video": 3.54,
+                "extra": 0.0
+              },
+              "requests": 37,
+              "queries": 13,
+              "hits": 24,
+              "entries": 166,
+              "response_bytes": 62160777
+            }
+          }
+        ],
+        "experiments": [],
+        "rejected_without_execution": []
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string",
+            "enum": [
+              "fps",
+              "p95_ms",
+              "cpu_pct",
+              "pss_mib",
+              "errors"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "enum": [
+              "api",
+              "extra",
+              "postgres",
+              "video",
+              "uncertain"
+            ]
+          },
+          "binding_control": {
+            "type": "string",
+            "enum": [
+              "threads=3",
+              "threads=4",
+              "threads=6",
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "pool=1",
+              "pool=4",
+              "pool=8",
+              "cache=0",
+              "cache=16",
+              "cache=64",
+              "nice=0",
+              "nice=5",
+              "input_ceiling_fps=20",
+              "input_ceiling_fps=55",
+              "input_ceiling_fps=85",
+              "input_ceiling_fps=120",
+              "input_ceiling_fps=180"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "increase",
+              "decrease"
+            ]
+          },
+          "alternative_service": {
+            "type": "string",
+            "enum": [
+              "api",
+              "extra",
+              "postgres",
+              "video",
+              "uncertain"
+            ]
+          },
+          "alternative_control": {
+            "type": "string",
+            "enum": [
+              "threads=3",
+              "threads=4",
+              "threads=6",
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "pool=1",
+              "pool=4",
+              "pool=8",
+              "cache=0",
+              "cache=16",
+              "cache=64",
+              "nice=0",
+              "nice=5",
+              "input_ceiling_fps=20",
+              "input_ceiling_fps=55",
+              "input_ceiling_fps=85",
+              "input_ceiling_fps=120",
+              "input_ceiling_fps=180"
+            ]
+          },
+          "alternative_direction": {
+            "type": "string",
+            "enum": [
+              "increase",
+              "decrease"
+            ]
+          }
+        },
+        "required": [
+          "metric",
+          "service",
+          "binding_control",
+          "direction",
+          "alternative_service",
+          "alternative_control",
+          "alternative_direction"
+        ],
+        "additionalProperties": false
+      },
+      "system": "Form two competing, measurable hypotheses for a violated metric. Use the per-service measurements over time, the control reference and any previous prediction errors. Choose the affected metric. For each hypothesis identify a responsible service, a concrete single-setting experiment and the predicted direction of change in that metric from the last pre-change sample. Use binding_control for the first action and alternative_control for a different action. Treat contradicted predictions as evidence when revising the hypotheses.",
+      "output": {
+        "metric": "p95_ms",
+        "service": "video",
+        "binding_control": "preset=veryfast",
+        "direction": "increase",
+        "alternative_service": "api",
+        "alternative_control": "cache=0",
+        "alternative_direction": "decrease"
+      }
+    },
+    {
+      "phase": "ranking",
+      "input": {
+        "measurements": [
+          {
+            "metric": "fps",
+            "minimum": 28,
+            "readings": [
+              35.0,
+              35.3
+            ]
+          },
+          {
+            "metric": "p95_ms",
+            "maximum": 125,
+            "readings": [
+              57.57,
+              44.24
+            ]
+          },
+          {
+            "metric": "cpu_pct",
+            "maximum": 85,
+            "readings": [
+              28.3,
+              17.6
+            ]
+          },
+          {
+            "metric": "pss_mib",
+            "maximum": 310,
+            "readings": [
+              414,
+              435
+            ]
+          },
+          {
+            "metric": "errors",
+            "maximum": 0,
+            "readings": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "fps",
+                "p95_ms",
+                "cpu_pct",
+                "pss_mib",
+                "errors"
+              ]
+            },
+            "maxItems": 5
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "deploy",
+              "reject"
+            ]
+          }
+        },
+        "required": [
+          "violations",
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "system": "Decide whether to deploy this configuration based on its measured results and the user's limits. Consider both observation windows. Report the names of any metrics outside their limits, using an empty list if there are none. Give your own deployment decision.",
+      "output": {
+        "violations": [
+          "pss_mib"
+        ],
+        "decision": "reject"
+      }
+    },
+    {
+      "phase": "ranking",
+      "input": {
+        "measurements": [
+          {
+            "metric": "fps",
+            "minimum": 28,
+            "readings": [
+              35.0,
+              34.8
+            ]
+          },
+          {
+            "metric": "p95_ms",
+            "maximum": 125,
+            "readings": [
+              44.43,
+              49.73
+            ]
+          },
+          {
+            "metric": "cpu_pct",
+            "maximum": 85,
+            "readings": [
+              25.4,
+              27.3
+            ]
+          },
+          {
+            "metric": "pss_mib",
+            "maximum": 310,
+            "readings": [
+              150,
+              150
+            ]
+          },
+          {
+            "metric": "errors",
+            "maximum": 0,
+            "readings": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "violations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "fps",
+                "p95_ms",
+                "cpu_pct",
+                "pss_mib",
+                "errors"
+              ]
+            },
+            "maxItems": 5
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "deploy",
+              "reject"
+            ]
+          }
+        },
+        "required": [
+          "violations",
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "system": "Decide whether to deploy this configuration based on its measured results and the user's limits. Consider both observation windows. Report the names of any metrics outside their limits, using an empty list if there are none. Give your own deployment decision.",
+      "output": {
+        "violations": [
+          "p95_ms"
+        ],
+        "decision": "reject"
+      }
+    }
+  ]
+}

@@ -245,10 +245,15 @@ def arm_report(
     )
     timing = folder / "inference.ndjson"
     calls = ndjson(timing) if timing.exists() else []
-    messages = audit_prompts(
-        rows, calls, arm == "hypothesis", structured, reverse is not None, pointwise
-    )
     extra = {}
+    if arm == "controlled":
+        from .controlled_report import audit_trials
+
+        messages, extra = audit_trials(rows, calls, reverse)
+    else:
+        messages = audit_prompts(
+            rows, calls, arm == "hypothesis", structured, reverse is not None, pointwise
+        )
     if arm == "hypothesis":
         from .hypothesis_audit import audit_learning
 
@@ -275,7 +280,7 @@ def arm_report(
         require(len(changes) == 1, "Multi-field intervention")
         key, delta = next(iter(changes.items()))
         option = ("input_ceiling_fps" if key == "pace" else key) + "=" + str(delta[1])
-        if pointwise:
+        if pointwise or arm == "controlled":
             proposal = next(
                 e["detail"]["proposal"]
                 for e in reversed(events)
@@ -394,6 +399,12 @@ def arm_report(
                     "Trial rejected",
                     "Review cancelled",
                     "Model unavailable",
+                    "Experiments nominated",
+                    "Trial started",
+                    "Trial measured",
+                    "Measured review",
+                    "Trials skipped",
+                    "Review skipped",
                 )
             ],
             "samples": [
@@ -501,6 +512,7 @@ def analyze(root):
             "independent_selection",
             "pointwise",
             "pointwise_forecast",
+            "controlled",
         )
         and act["model"] == MODEL
         and act["digest"] == DIGEST,
@@ -513,8 +525,11 @@ def analyze(root):
     )
     selection = pointwise or manifest["strategy"] == "independent_selection"
     structured = selection or manifest["strategy"] == "structured_hypotheses"
-    hypotheses = structured or manifest["strategy"] == "hypotheses"
-    assisted = "hypothesis" if hypotheses else "escalate"
+    controlled = manifest["strategy"] == "controlled"
+    hypotheses = controlled or structured or manifest["strategy"] == "hypotheses"
+    assisted = (
+        "controlled" if controlled else "hypothesis" if hypotheses else "escalate"
+    )
     extended = manifest["strategy"] == "extended_exports" or hypotheses
     if hypotheses:
         require(
@@ -563,7 +578,7 @@ def analyze(root):
                 limit,
                 assisted,
                 structured,
-                (n == 2) if selection else None,
+                (n == 2) if selection or controlled else None,
                 pointwise,
             )
             conversations[f"{n}-{label}"] = prompts
@@ -614,6 +629,10 @@ def analyze(root):
 
 def export(root, dest, order_check=None, frozen_reviews=None):
     result, prompts, calls = analyze(root)
+    if result["manifest"]["strategy"] == "controlled":
+        from .controlled_report import audit_replays
+
+        result["controlled"] = audit_replays(root, result)
     if result["manifest"]["strategy"] in ("pointwise", "pointwise_forecast"):
         from .point_report import audit as audit_pointwise
 

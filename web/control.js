@@ -63,6 +63,7 @@ function plot(s){
     if(record)bar.title=local(record.time)+" · "+(record.parallel_review?"Feedback + model review":names[record.owner])+" · "+(record.failed.length?"Outside target":"Within target")+" · "+fmt(record.metrics.fps)+" fps";
     return bar;
   }));
+  el("testKey").hidden=!h.some(row=>row.owner==="system");
   el("bothKey").hidden=!h.some(row=>row.parallel_review);
   text("range",h.length?local(h[0].time)+" · "+h.length+" samples":"Waiting for samples");
   el("strip").nextElementSibling.lastElementChild.textContent=last?local(last.time):"Now";
@@ -99,7 +100,17 @@ function eventInfo(e){
   }
   for(const [key,[a,b]] of Object.entries(d.changes||{}))info.push(key+"  "+a+" → "+b);
   if(d.metrics)for(const [k,n,u] of fields)info.push(n+"  "+fmt(d.metrics[k])+" "+u);
+  if(d.readings?.measurements){
+    info.push(d.action+" · Windows "+d.seq.join(" / "));
+    for(const m of d.readings.measurements){
+      const side="minimum" in m?"minimum":"maximum";
+      info.push(m.metric+"  "+m.readings.join(" / ")+"  ("+side+" "+m[side]+")");
+    }
+  }
   if(d.proposal){
+    for(const [name,vote] of Object.entries(d.proposal.ballots||{})){
+      info.push(name+" · "+vote.decision+" · Reported violations "+(vote.violations.join(", ")||"none"));
+    }
     if(d.seconds!=null)info.push("Review lasted "+d.seconds+" s");
     const ranked=d.proposal.ranked||[];
     if(ranked.length)info.push(...ranked.map((p,i)=>(i+1)+". "+p.action));
@@ -180,6 +191,8 @@ function outcome(s){
   const rollback=reviewEvents.find(e=>e.title==="Trial rejected");
   const cancelled=reviewEvents.find(e=>e.title==="Review cancelled");
   const offline=reviewEvents.find(e=>["Model unavailable","Review unavailable","Review timed out"].includes(e.title));
+  const tests=reviewEvents.filter(e=>e.title==="Trial started");
+  const skipped=reviewEvents.findLast(e=>["Trials skipped","Review skipped"].includes(e.title));
   const confirmation=session.findLast(e=>e.title==="Verified");
   wrap.hidden=s.stage!=="running"||s.active!==s.revision||!review;
   if(wrap.hidden)return;
@@ -187,6 +200,12 @@ function outcome(s){
   if(cancelled){badge="Review cancelled";info=cancelled.note}
   else if(offline){badge="Fallback";info=offline.note}
   else if(rollback){badge="Rolled back";info="Two checks missed the target. Restored the earlier settings."}
+  else if(skipped){badge="Skipped";info=skipped.note}
+  else if(s.trial_stage){
+    badge=s.trial_stage==="judging"?"Comparing results":"Temporary trial "+tests.length+" of 2";
+    const current=tests.at(-1)?.detail.proposal?.action;
+    info=s.trial_stage==="judging"?"The model sees each result separately, with only the limits and measurements.":s.trial_stage==="restoring"?"Restoring the original settings after "+current+".":"Testing "+current+" for four warmup windows and two measured windows.";
+  }
   else if(applied){
     badge="Live trial";
     info=Object.entries(applied.detail.changes).map(([k,v])=>(k==="pace"?"Input cap":k)+" "+v[0]+" → "+v[1]+(k==="pace"?" fps":"")).join(" · ");
@@ -204,6 +223,10 @@ function outcome(s){
   if(proposal?.detail.seconds!=null)meta.push(fmt(reviewEvents.reduce((v,e)=>v+(e.detail.seconds||0),0))+" s review");
   if(blocked.length)meta.push(blocked.length+" screened");
   const plan=proposal?.detail.proposal;
+  if(plan?.ballots){
+    info+=" Votes · "+Object.entries(plan.ballots).map(([action,v])=>action+" "+v.decision).join(" / ")+".";
+    if(plan.action==="hold")info+=" No single winner.";
+  }
   if(plan?.review?.assessments){
     const entries=Object.entries(plan.review.assessments);
     info+=" Scores from separate calls. "+entries.map(([key,estimate])=>key+" scored "+estimate.score).join(", ")+".";
@@ -233,28 +256,29 @@ function render(s){
   sessionControls(s);
   const running=s.stage==="running",active=running||s.stage==="starting",handoff=running&&s.owner==="llm";
   const concurrent=running&&!!s.parallel_review;
-  text("actorTitle",concurrent?"Working in parallel":"In control");
+  const testing=running&&s.trial_stage&&s.trial_stage!=="judging";
+  text("actorTitle",testing?"Linux trial in progress":concurrent?"Working in parallel":"In control");
   const status=running?s.health:s.stage;
   const ready=running&&!busy;
   text("health",statuses[status]||status);el("health").className="state "+status;
   text("time",s.history.length?"Last sample "+local(s.history.at(-1).time):"");
   text("platform",s.inventory.cores&&running?(s.inventory.light?"Linux light":"Linux")+" · "+s.inventory.cores+" CPUs":"Linux session");
   text("model",s.model);
-  el("trad").setAttribute("aria-current",String(running&&!handoff));el("llm").setAttribute("aria-current",String(handoff||concurrent));
+  el("trad").setAttribute("aria-current",String(running&&!handoff&&!testing));el("llm").setAttribute("aria-current",String(handoff||concurrent));
   text("toggle",active?"Stop session":s.stage==="stopping"?"Stopping…":"Start session");
   el("toggle").classList.toggle("live",active);el("toggle").disabled=s.stage==="stopping";
   el("downloadLog").hidden=!s.session;
   el("focus").querySelector("strong").textContent=priorities[s.priority.priority];
   el("send").disabled=!ready;el("instruction").disabled=!ready;
   for(const b of document.querySelectorAll("#examples button"))b.disabled=!ready;
-  el("review").disabled=!ready||handoff||concurrent||s.review||feedbackOnly(s.strategy);
+  el("review").disabled=!ready||!!s.trial_stage||handoff||concurrent||s.review||feedbackOnly(s.strategy);
   for(const b of document.querySelectorAll("[data-mode]")){
     b.hidden=!(s.workloads||["normal","traffic","combined","cpu","compression"]).includes(b.dataset.mode);
     b.disabled=!ready||(["pipeline","compression"].includes(b.dataset.mode)&&!s.inventory.gzip);
     b.setAttribute("aria-pressed",String(b.dataset.mode===s.load));
   }
   text("expiry",running&&s.pressure_seconds?"Reset in "+s.pressure_seconds+"s":"");
-  el("trad").classList.toggle("on",running&&!handoff);el("llm").classList.toggle("on",handoff||concurrent);
+  el("trad").classList.toggle("on",running&&!handoff&&!testing);el("llm").classList.toggle("on",handoff||concurrent);
   el("actor").className="owner "+(concurrent?"parallel":handoff?"ai":running?"back":"");
   const lastFailure=s.events.findLast(e=>e.revision===s.revision&&["Model unavailable","No trial needed","Trial rejected"].includes(e.title));
   const hint={
@@ -269,12 +293,13 @@ function render(s){
     checking:"A target was missed. Checking a second sample before changing settings.",
     verifying:"Measuring the effect of the latest settings before accepting them."
   };
+  if(status==="offline"&&selectedMode==="controlled")hint.offline="After two unsuccessful corrections, Linux tests two changes proposed by the model. The model reviews each result before deployment.";
   if(status==="offline"&&selectedMode==="parallel")hint.offline="After two misses, feedback keeps tuning while the LLM reviews the same workload.";
   if(status==="offline"&&selectedMode==="hypothesis")hint.offline="After two unsuccessful adjustments, the model scores two hypotheses in separate calls. A unique positive winner can be tested. Retries use measured outcomes.";
   if(status==="offline"&&selectedMode==="adaptive")hint.offline="Feedback chooses a feasible input cap and adjusts threads and database concurrency from measurements.";
   if(status==="offline"&&selectedMode==="adaptive_parallel")hint.offline="Adaptive feedback keeps tuning while the LLM reviews measurements after two misses.";
   if(status==="limited"&&feedbackOnly(selectedMode))hint.limited="Targets remain unmet. Adjust a limit or the workload.";
-  text("why",concurrent?"Traditional feedback is still active. The model is reviewing the measurements.":s.review?"Review queued for the next complete sample.":handoff&&status!=="reviewing"?"Testing the LLM proposal. Two misses trigger an automatic rollback.":hint[status]||"Waiting for the first complete sample.");
+  text("why",testing?"Each test restarts the request sequence and clears the response cache. Linux restores the original settings between tests.":concurrent?"Traditional feedback is still active. The model is reviewing the measurements.":s.review?"Review queued for the next complete sample.":handoff&&status!=="reviewing"?"Testing the LLM proposal. Two misses trigger an automatic rollback.":hint[status]||"Waiting for the first complete sample.");
   outcome(s);plot(s);timeline(s);
 }
 function message(str,fail=false){text("message",str);el("message").classList.toggle("fail",fail)}
