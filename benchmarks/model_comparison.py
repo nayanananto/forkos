@@ -21,8 +21,8 @@ def ndjson(path):
     ]
 
 
-def read_runner(folder):
-    size = folder.name.split("-")[0]
+def read_runner(folder, size=None):
+    size = size or folder.name.split("-")[0]
     model = {"3b": "qwen2.5:3b", "14b": "qwen3:14b"}[size]
     warm = load(folder / "warmup.json")
     calls = ndjson(folder / "inference.ndjson")

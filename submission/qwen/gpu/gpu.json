@@ -1,0 +1,431 @@
+{
+  "review_140_s": 6.234,
+  "activation_s": 102.07279596900003,
+  "gpu_checks": 7,
+  "minimum_vram_fraction": 1.0,
+  "samples_during_model_calls": 154,
+  "peak_gpu_utilization_pct": 100,
+  "all": {
+    "calls": 27,
+    "completed": 27,
+    "load_s": 0.00152,
+    "prompt_s": 0.58481,
+    "prompt_tokens": 313,
+    "generation_s": 0.63327,
+    "generated_tokens": 10,
+    "tokens_per_s": 15.88436,
+    "wall_s": 2.0927
+  },
+  "phases": {
+    "intent": {
+      "calls": 3,
+      "completed": 3,
+      "load_s": 0.00184,
+      "prompt_s": 0.09251,
+      "prompt_tokens": 82,
+      "generation_s": 0.43332,
+      "generated_tokens": 7,
+      "tokens_per_s": 16.15434,
+      "wall_s": 0.66539
+    },
+    "diagnosis": {
+      "calls": 12,
+      "completed": 12,
+      "load_s": 0.0015,
+      "prompt_s": 0.97742,
+      "prompt_tokens": 777.5,
+      "generation_s": 0.61913,
+      "generated_tokens": 10.0,
+      "tokens_per_s": 16.15183,
+      "wall_s": 1.70981
+    },
+    "ranking": {
+      "calls": 12,
+      "completed": 12,
+      "load_s": 0.00145,
+      "prompt_s": 0.41661,
+      "prompt_tokens": 312.0,
+      "generation_s": 3.6701,
+      "generated_tokens": 52.5,
+      "tokens_per_s": 13.81286,
+      "wall_s": 4.23551
+    }
+  },
+  "pair_calls": {
+    "calls": 6,
+    "completed": 6,
+    "load_s": 0.00144,
+    "prompt_s": 0.69644,
+    "prompt_tokens": 544.0,
+    "generation_s": 1.83682,
+    "generated_tokens": 28.0,
+    "tokens_per_s": 15.46806,
+    "wall_s": 2.83467
+  },
+  "verified_by_llm": {
+    "150": 3,
+    "100": 3,
+    "140": 3
+  },
+  "manual_150_s": 14.47,
+  "passed_after": 15,
+  "medians": {
+    "traditional": {
+      "seconds": 23.14,
+      "updates": 4,
+      "settings": 12
+    },
+    "hybrid": {
+      "seconds": 24.94,
+      "updates": 3,
+      "settings": 9
+    }
+  },
+  "runs": [
+    {
+      "runner": "live-1",
+      "code": "1e8c9db747f6cd0da4b50e02cb2b41d7fce722f0",
+      "canary": {
+        "samples": 93,
+        "requests": 4141,
+        "errors": 0,
+        "answered": 3,
+        "screened": 0,
+        "tried": 2,
+        "rolled_back": 0,
+        "llm_verified": 2,
+        "recovery_seconds": 6.36,
+        "model": "qwen3:14b",
+        "manual": {
+          "fps": 179.7,
+          "p95_ms": 26.33,
+          "verified_by": "llm"
+        },
+        "automatic": {
+          "fps": 118.9,
+          "p95_ms": 12.38,
+          "verified_by": "llm"
+        }
+      },
+      "paired": {
+        "traditional": {
+          "samples": 15,
+          "requests": 548,
+          "errors": 0,
+          "answered": 0,
+          "screened": 0,
+          "tried": 0,
+          "rolled_back": 0,
+          "llm_verified": 0,
+          "seconds": 23.14,
+          "updates": 4,
+          "settings": 12,
+          "verified_by": "traditional",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 179.3,
+              "p95_ms": 11.61,
+              "cpu_pct": 20.5,
+              "pss_mib": 156
+            }
+          },
+          "review_seconds": [],
+          "choices": []
+        },
+        "hybrid": {
+          "samples": 16,
+          "requests": 584,
+          "errors": 0,
+          "answered": 1,
+          "screened": 0,
+          "tried": 1,
+          "rolled_back": 0,
+          "llm_verified": 1,
+          "seconds": 24.94,
+          "updates": 3,
+          "settings": 9,
+          "verified_by": "llm",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 180.8,
+              "p95_ms": 11.18,
+              "cpu_pct": 18.7,
+              "pss_mib": 147
+            }
+          },
+          "review_seconds": [
+            6.23
+          ],
+          "choices": [
+            [
+              "input_ceiling_fps=180"
+            ]
+          ]
+        }
+      },
+      "manual_150_s": 14.47,
+      "warmup_s": null,
+      "initial_load_s": null,
+      "decisions": {
+        "traditional": {
+          "through_second_correction_s": 10.562,
+          "input_caps_fps": [
+            35,
+            55,
+            85,
+            120,
+            180
+          ],
+          "remaining_s": 12.579,
+          "final_verification_s": 4.099
+        },
+        "hybrid": {
+          "through_second_correction_s": 10.311,
+          "input_caps_fps": [
+            35,
+            55,
+            85,
+            180
+          ],
+          "remaining_s": 14.634,
+          "final_verification_s": 4.084,
+          "review_s": 6.234
+        }
+      }
+    },
+    {
+      "runner": "live-2",
+      "code": "1e8c9db747f6cd0da4b50e02cb2b41d7fce722f0",
+      "canary": {
+        "samples": 51,
+        "requests": 2610,
+        "errors": 0,
+        "answered": 3,
+        "screened": 0,
+        "tried": 2,
+        "rolled_back": 0,
+        "llm_verified": 2,
+        "recovery_seconds": 6.25,
+        "model": "qwen3:14b",
+        "manual": {
+          "fps": 179.6,
+          "p95_ms": 25.66,
+          "verified_by": "llm"
+        },
+        "automatic": {
+          "fps": 119.4,
+          "p95_ms": 10.24,
+          "verified_by": "llm"
+        }
+      },
+      "paired": {
+        "hybrid": {
+          "samples": 17,
+          "requests": 621,
+          "errors": 0,
+          "answered": 1,
+          "screened": 0,
+          "tried": 1,
+          "rolled_back": 0,
+          "llm_verified": 1,
+          "seconds": 27.15,
+          "updates": 3,
+          "settings": 9,
+          "verified_by": "llm",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 179.8,
+              "p95_ms": 11.55,
+              "cpu_pct": 19.1,
+              "pss_mib": 146
+            }
+          },
+          "review_seconds": [
+            8.22
+          ],
+          "choices": [
+            [
+              "input_ceiling_fps=180"
+            ]
+          ]
+        },
+        "traditional": {
+          "samples": 15,
+          "requests": 549,
+          "errors": 0,
+          "answered": 0,
+          "screened": 0,
+          "tried": 0,
+          "rolled_back": 0,
+          "llm_verified": 0,
+          "seconds": 23.15,
+          "updates": 4,
+          "settings": 12,
+          "verified_by": "traditional",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 180.0,
+              "p95_ms": 11.02,
+              "cpu_pct": 19.2,
+              "pss_mib": 156
+            }
+          },
+          "review_seconds": [],
+          "choices": []
+        }
+      },
+      "manual_150_s": 14.6,
+      "warmup_s": null,
+      "initial_load_s": null,
+      "decisions": {
+        "hybrid": {
+          "through_second_correction_s": 10.569,
+          "input_caps_fps": [
+            35,
+            55,
+            85,
+            180
+          ],
+          "remaining_s": 16.581,
+          "final_verification_s": 4.084,
+          "review_s": 8.217
+        },
+        "traditional": {
+          "through_second_correction_s": 10.551,
+          "input_caps_fps": [
+            35,
+            55,
+            85,
+            120,
+            180
+          ],
+          "remaining_s": 12.597,
+          "final_verification_s": 4.092
+        }
+      }
+    },
+    {
+      "runner": "live-3",
+      "code": "1e8c9db747f6cd0da4b50e02cb2b41d7fce722f0",
+      "canary": {
+        "samples": 51,
+        "requests": 2609,
+        "errors": 0,
+        "answered": 3,
+        "screened": 0,
+        "tried": 2,
+        "rolled_back": 0,
+        "llm_verified": 2,
+        "recovery_seconds": 6.28,
+        "model": "qwen3:14b",
+        "manual": {
+          "fps": 180.0,
+          "p95_ms": 22.06,
+          "verified_by": "llm"
+        },
+        "automatic": {
+          "fps": 119.8,
+          "p95_ms": 11.89,
+          "verified_by": "llm"
+        }
+      },
+      "paired": {
+        "traditional": {
+          "samples": 15,
+          "requests": 547,
+          "errors": 0,
+          "answered": 0,
+          "screened": 0,
+          "tried": 0,
+          "rolled_back": 0,
+          "llm_verified": 0,
+          "seconds": 23.11,
+          "updates": 4,
+          "settings": 12,
+          "verified_by": "traditional",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 178.8,
+              "p95_ms": 11.39,
+              "cpu_pct": 19.5,
+              "pss_mib": 156
+            }
+          },
+          "review_seconds": [],
+          "choices": []
+        },
+        "hybrid": {
+          "samples": 16,
+          "requests": 584,
+          "errors": 0,
+          "answered": 1,
+          "screened": 0,
+          "tried": 1,
+          "rolled_back": 0,
+          "llm_verified": 1,
+          "seconds": 24.84,
+          "updates": 3,
+          "settings": 9,
+          "verified_by": "llm",
+          "follow_up": {
+            "windows": 5,
+            "passed": 5,
+            "median": {
+              "fps": 179.8,
+              "p95_ms": 14.12,
+              "cpu_pct": 18.8,
+              "pss_mib": 146
+            }
+          },
+          "review_seconds": [
+            6.18
+          ],
+          "choices": [
+            [
+              "input_ceiling_fps=180"
+            ]
+          ]
+        }
+      },
+      "manual_150_s": 14.3,
+      "warmup_s": null,
+      "initial_load_s": null,
+      "decisions": {
+        "traditional": {
+          "through_second_correction_s": 10.53,
+          "input_caps_fps": [
+            35,
+            55,
+            85,
+            120,
+            180
+          ],
+          "remaining_s": 12.579,
+          "final_verification_s": 4.092
+        },
+        "hybrid": {
+          "through_second_correction_s": 10.298,
+          "input_caps_fps": [
+            35,
+            55,
+            85,
+            180
+          ],
+          "remaining_s": 14.547,
+          "final_verification_s": 4.089,
+          "review_s": 6.177
+        }
+      }
+    }
+  ]
+}

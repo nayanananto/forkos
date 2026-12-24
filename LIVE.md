@@ -103,3 +103,5 @@ python -m benchmarks.export_demo ARTIFACTS/live-2 RUN_ID --output review.html
 The audit recalculates target misses, checks the two samples behind every success, compares the recorded service PIDs, matches model changes to actual proposals, and verifies elapsed times and counts. A sample already in progress when a priority changes is discarded. Sequence numbers must be consecutive inside each revision. At a revision boundary one discarded in-flight sample is permitted.
 
 See [Qwen 3B and 14B results](submission/qwen/README.md) for the separate five-minute inference experiment.
+
+The [Tesla T4 trial](submission/qwen/gpu/README.md) compares feedback and GPU-assisted Qwen3 14B in the same private Linux runtime. The report includes the startup cost, call timings and raw-log verification steps.
