@@ -89,3 +89,37 @@ def test_failed_pair_before_model_and_bounded_rollback(arm, tmp_path):
             assert not m.observed
 
     asyncio.run(run())
+
+
+def test_blind_score_needs_real_model_rescue():
+    from benchmarks.blind_report import rescue, settled
+
+    rows = [{"failed": ["max_pss_mib"]}] + [{"failed": []} for _ in range(5)]
+    assert settled(rows) and not settled(rows[:-1])
+    a = {"missed_twice": True, "success": False}
+    b = {
+        "missed_twice": True,
+        "adaptive_before_review": [True, True],
+        "model_final": True,
+    }
+    assert rescue(a, b)
+    assert not rescue(dict(a, success=True), b)
+    assert not rescue(a, dict(b, model_final=False))
+    assert not rescue(a, dict(b, adaptive_before_review=[True, False]))
+
+
+def test_unexpected_model_instructions_rejected():
+    from benchmarks.blind_report import audit_prompts
+
+    with pytest.raises(ValueError, match="System prompt changed"):
+        audit_prompts(
+            [
+                {
+                    "kind": "model_input",
+                    "schema": {"properties": {}},
+                    "context": {},
+                    "system": "hint",
+                }
+            ],
+            [],
+        )

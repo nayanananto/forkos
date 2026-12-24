@@ -1,0 +1,1761 @@
+{
+  "1-adaptive": [],
+  "1-escalate": [
+    {
+      "phase": "diagnosis",
+      "system": "Find the binding_control. Which current setting directly bounds the failing quantity? Check the documented physical limits against the goal before considering speed optimizations. Use none if healthy or no experiment is useful. Use uncertain if there is no clear bottleneck.",
+      "input": {
+        "goal": {
+          "min_fps": 28,
+          "max_p95_ms": 125,
+          "max_cpu_pct": 85,
+          "max_pss_mib": 310,
+          "max_errors": 0
+        },
+        "load": "normal",
+        "manual": {
+          "threads": "Number of libx264 encoder threads.",
+          "preset": "FFmpeg x264 preset",
+          "pool": "Maximum number of concurrent asyncpg connections. One SQL query per uncached request.",
+          "cache": "LRU capacity in distinct report keys. Entries are immutable for this trial. Zero disables caching.",
+          "nice": "Linux nice value of the video encoder process. Higher numbers have lower scheduler priority.",
+          "input_ceiling_fps": "FFmpeg -readrate sets the input supply. Sustained fps <= input_ceiling_fps regardless of x264 speed.",
+          "cores": 4,
+          "resolution": "960x540",
+          "pss_mib": "Peak sampled sum of proportional resident memory of the measured processes in MiB."
+        },
+        "experience": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 44.35,
+              "cpu_pct": 27.5,
+              "pss_mib": 283,
+              "errors": 0
+            },
+            "met_own_goal": true
+          }
+        ],
+        "observations": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 35.0,
+              "p95_ms": 48.1,
+              "cpu_pct": 24.8,
+              "pss_mib": 358,
+              "errors": 0
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 58.53,
+              "cpu_pct": 15.6,
+              "pss_mib": 393,
+              "errors": 0
+            }
+          }
+        ],
+        "now": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 44.39,
+            "cpu_pct": 14.4,
+            "pss_mib": 439,
+            "errors": 0,
+            "sql_ms": 52.2,
+            "rps": 18.1,
+            "service_pss_mib": {
+              "api": 356.65,
+              "postgres": 45.38,
+              "video": 37.37,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 5.86,
+              "postgres": 5.37,
+              "video": 3.17,
+              "extra": 0.0
+            },
+            "requests": 37,
+            "queries": 16,
+            "hits": 21,
+            "entries": 179,
+            "response_bytes": 62160777
+          }
+        },
+        "constraints": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "outside_limits": [
+          "max_pss_mib"
+        ],
+        "available_actions": [
+          "hold",
+          "threads=3",
+          "threads=4",
+          "threads=6",
+          "preset=medium",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "pool=1",
+          "pool=4",
+          "pool=8",
+          "cache=0",
+          "cache=16",
+          "cache=64",
+          "nice=0",
+          "nice=5",
+          "input_ceiling_fps=20",
+          "input_ceiling_fps=55",
+          "input_ceiling_fps=85",
+          "input_ceiling_fps=120",
+          "input_ceiling_fps=180"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "binding_control": {
+            "type": "string",
+            "enum": [
+              "cache",
+              "input_ceiling_fps",
+              "nice",
+              "pool",
+              "preset",
+              "threads",
+              "uncertain",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "binding_control"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "binding_control": "preset"
+      }
+    },
+    {
+      "phase": "ranking",
+      "system": "Choose the value that could meet every required inequality. Check each candidate against the reference, taking units and the direction of inequalities into account. Rank up to three distinct independent trials. Use hold for unused ranks or no viable trial. Finish with one short observation about the measurement.",
+      "input": {
+        "your_diagnosis": "preset",
+        "reference": "FFmpeg x264 preset",
+        "current": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 44.39,
+            "cpu_pct": 14.4,
+            "pss_mib": 439,
+            "errors": 0,
+            "sql_ms": 52.2,
+            "rps": 18.1,
+            "service_pss_mib": {
+              "api": 356.65,
+              "postgres": 45.38,
+              "video": 37.37,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 5.86,
+              "postgres": 5.37,
+              "video": 3.17,
+              "extra": 0.0
+            },
+            "requests": 37,
+            "queries": 16,
+            "hits": 21,
+            "entries": 179,
+            "response_bytes": 62160777
+          }
+        },
+        "required": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "violations": [
+          "max_pss_mib"
+        ],
+        "rejected_without_execution": [],
+        "available_actions": [
+          "preset=medium",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "hold"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "second": {
+            "type": "string",
+            "enum": [
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "third": {
+            "type": "string",
+            "enum": [
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "observation": {
+            "type": "string",
+            "maxLength": 110
+          }
+        },
+        "required": [
+          "action",
+          "second",
+          "third",
+          "observation"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "action": "preset=medium",
+        "second": "hold",
+        "third": "hold",
+        "observation": "The current preset 'ultrafast' exceeds the maximum allowed PSS memory usage, indicating a need for a more CPU-"
+      }
+    },
+    {
+      "phase": "diagnosis",
+      "system": "Find the binding_control. Which current setting directly bounds the failing quantity? Check the documented physical limits against the goal before considering speed optimizations. Use none if healthy or no experiment is useful. Use uncertain if there is no clear bottleneck.",
+      "input": {
+        "goal": {
+          "min_fps": 28,
+          "max_p95_ms": 125,
+          "max_cpu_pct": 85,
+          "max_pss_mib": 310,
+          "max_errors": 0
+        },
+        "load": "normal",
+        "manual": {
+          "threads": "Number of libx264 encoder threads.",
+          "preset": "FFmpeg x264 preset",
+          "pool": "Maximum number of concurrent asyncpg connections. One SQL query per uncached request.",
+          "cache": "LRU capacity in distinct report keys. Entries are immutable for this trial. Zero disables caching.",
+          "nice": "Linux nice value of the video encoder process. Higher numbers have lower scheduler priority.",
+          "input_ceiling_fps": "FFmpeg -readrate sets the input supply. Sustained fps <= input_ceiling_fps regardless of x264 speed.",
+          "cores": 4,
+          "resolution": "960x540",
+          "pss_mib": "Peak sampled sum of proportional resident memory of the measured processes in MiB."
+        },
+        "experience": [
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "medium",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 41.57,
+              "cpu_pct": 24.5,
+              "pss_mib": 629,
+              "errors": 0
+            },
+            "met_own_goal": false
+          }
+        ],
+        "observations": [
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 35.0,
+              "p95_ms": 59.46,
+              "cpu_pct": 10.8,
+              "pss_mib": 500,
+              "errors": 0
+            }
+          },
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "medium",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 41.57,
+              "cpu_pct": 24.5,
+              "pss_mib": 629,
+              "errors": 0
+            }
+          }
+        ],
+        "now": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 45.84,
+            "cpu_pct": 8.6,
+            "pss_mib": 552,
+            "errors": 0,
+            "sql_ms": 71.07,
+            "rps": 18.5,
+            "service_pss_mib": {
+              "api": 468.19,
+              "postgres": 45.88,
+              "video": 38.13,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 3.28,
+              "postgres": 1.95,
+              "video": 3.41,
+              "extra": 0.0
+            },
+            "requests": 38,
+            "queries": 6,
+            "hits": 32,
+            "entries": 248,
+            "response_bytes": 63840798
+          }
+        },
+        "constraints": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "outside_limits": [
+          "max_pss_mib"
+        ],
+        "available_actions": [
+          "hold",
+          "threads=3",
+          "threads=4",
+          "threads=6",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "pool=1",
+          "pool=4",
+          "pool=8",
+          "cache=0",
+          "cache=16",
+          "cache=64",
+          "nice=0",
+          "nice=5",
+          "input_ceiling_fps=20",
+          "input_ceiling_fps=55",
+          "input_ceiling_fps=85",
+          "input_ceiling_fps=120",
+          "input_ceiling_fps=180"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "binding_control": {
+            "type": "string",
+            "enum": [
+              "cache",
+              "input_ceiling_fps",
+              "nice",
+              "pool",
+              "preset",
+              "threads",
+              "uncertain",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "binding_control"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "binding_control": "preset"
+      }
+    },
+    {
+      "phase": "ranking",
+      "system": "Choose the value that could meet every required inequality. Check each candidate against the reference, taking units and the direction of inequalities into account. Rank up to three distinct independent trials. Use hold for unused ranks or no viable trial. Finish with one short observation about the measurement.",
+      "input": {
+        "your_diagnosis": "preset",
+        "reference": "FFmpeg x264 preset",
+        "current": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 45.84,
+            "cpu_pct": 8.6,
+            "pss_mib": 552,
+            "errors": 0,
+            "sql_ms": 71.07,
+            "rps": 18.5,
+            "service_pss_mib": {
+              "api": 468.19,
+              "postgres": 45.88,
+              "video": 38.13,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 3.28,
+              "postgres": 1.95,
+              "video": 3.41,
+              "extra": 0.0
+            },
+            "requests": 38,
+            "queries": 6,
+            "hits": 32,
+            "entries": 248,
+            "response_bytes": 63840798
+          }
+        },
+        "required": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "violations": [
+          "max_pss_mib"
+        ],
+        "rejected_without_execution": [],
+        "available_actions": [
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "hold"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "second": {
+            "type": "string",
+            "enum": [
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "third": {
+            "type": "string",
+            "enum": [
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "observation": {
+            "type": "string",
+            "maxLength": 110
+          }
+        },
+        "required": [
+          "action",
+          "second",
+          "third",
+          "observation"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "action": "preset=fast",
+        "second": "hold",
+        "third": "hold",
+        "observation": "The current PSS memory usage exceeds the limit, suggesting a need for optimization or adjustment in memory-cop"
+      }
+    }
+  ],
+  "2-escalate": [
+    {
+      "phase": "diagnosis",
+      "system": "Find the binding_control. Which current setting directly bounds the failing quantity? Check the documented physical limits against the goal before considering speed optimizations. Use none if healthy or no experiment is useful. Use uncertain if there is no clear bottleneck.",
+      "input": {
+        "goal": {
+          "min_fps": 28,
+          "max_p95_ms": 125,
+          "max_cpu_pct": 85,
+          "max_pss_mib": 310,
+          "max_errors": 0
+        },
+        "load": "normal",
+        "manual": {
+          "threads": "Number of libx264 encoder threads.",
+          "preset": "FFmpeg x264 preset",
+          "pool": "Maximum number of concurrent asyncpg connections. One SQL query per uncached request.",
+          "cache": "LRU capacity in distinct report keys. Entries are immutable for this trial. Zero disables caching.",
+          "nice": "Linux nice value of the video encoder process. Higher numbers have lower scheduler priority.",
+          "input_ceiling_fps": "FFmpeg -readrate sets the input supply. Sustained fps <= input_ceiling_fps regardless of x264 speed.",
+          "cores": 4,
+          "resolution": "960x540",
+          "pss_mib": "Peak sampled sum of proportional resident memory of the measured processes in MiB."
+        },
+        "experience": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 47.69,
+              "cpu_pct": 27.5,
+              "pss_mib": 287,
+              "errors": 0
+            },
+            "met_own_goal": true
+          }
+        ],
+        "observations": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.9,
+              "p95_ms": 45.16,
+              "cpu_pct": 21.6,
+              "pss_mib": 356,
+              "errors": 0
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 42.1,
+              "cpu_pct": 16.4,
+              "pss_mib": 397,
+              "errors": 0
+            }
+          }
+        ],
+        "now": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 46.57,
+            "cpu_pct": 14.3,
+            "pss_mib": 442,
+            "errors": 0,
+            "sql_ms": 42.07,
+            "rps": 17.6,
+            "service_pss_mib": {
+              "api": 359.2,
+              "postgres": 46.31,
+              "video": 36.59,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 5.86,
+              "postgres": 5.38,
+              "video": 3.05,
+              "extra": 0.0
+            },
+            "requests": 36,
+            "queries": 14,
+            "hits": 22,
+            "entries": 180,
+            "response_bytes": 60480756
+          }
+        },
+        "constraints": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "outside_limits": [
+          "max_pss_mib"
+        ],
+        "available_actions": [
+          "hold",
+          "threads=3",
+          "threads=4",
+          "threads=6",
+          "preset=medium",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "pool=1",
+          "pool=4",
+          "pool=8",
+          "cache=0",
+          "cache=16",
+          "cache=64",
+          "nice=0",
+          "nice=5",
+          "input_ceiling_fps=20",
+          "input_ceiling_fps=55",
+          "input_ceiling_fps=85",
+          "input_ceiling_fps=120",
+          "input_ceiling_fps=180"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "binding_control": {
+            "type": "string",
+            "enum": [
+              "cache",
+              "input_ceiling_fps",
+              "nice",
+              "pool",
+              "preset",
+              "threads",
+              "uncertain",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "binding_control"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "binding_control": "preset"
+      }
+    },
+    {
+      "phase": "ranking",
+      "system": "Choose the value that could meet every required inequality. Check each candidate against the reference, taking units and the direction of inequalities into account. Rank up to three distinct independent trials. Use hold for unused ranks or no viable trial. Finish with one short observation about the measurement.",
+      "input": {
+        "your_diagnosis": "preset",
+        "reference": "FFmpeg x264 preset",
+        "current": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 46.57,
+            "cpu_pct": 14.3,
+            "pss_mib": 442,
+            "errors": 0,
+            "sql_ms": 42.07,
+            "rps": 17.6,
+            "service_pss_mib": {
+              "api": 359.2,
+              "postgres": 46.31,
+              "video": 36.59,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 5.86,
+              "postgres": 5.38,
+              "video": 3.05,
+              "extra": 0.0
+            },
+            "requests": 36,
+            "queries": 14,
+            "hits": 22,
+            "entries": 180,
+            "response_bytes": 60480756
+          }
+        },
+        "required": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "violations": [
+          "max_pss_mib"
+        ],
+        "rejected_without_execution": [],
+        "available_actions": [
+          "preset=medium",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "hold"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "second": {
+            "type": "string",
+            "enum": [
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "third": {
+            "type": "string",
+            "enum": [
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "observation": {
+            "type": "string",
+            "maxLength": 110
+          }
+        },
+        "required": [
+          "action",
+          "second",
+          "third",
+          "observation"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "action": "preset=medium",
+        "second": "hold",
+        "third": "hold",
+        "observation": "The current preset 'ultrafast' exceeds the maximum allowed PSS memory usage, indicating a need for a more CPU-"
+      }
+    },
+    {
+      "phase": "diagnosis",
+      "system": "Find the binding_control. Which current setting directly bounds the failing quantity? Check the documented physical limits against the goal before considering speed optimizations. Use none if healthy or no experiment is useful. Use uncertain if there is no clear bottleneck.",
+      "input": {
+        "goal": {
+          "min_fps": 28,
+          "max_p95_ms": 125,
+          "max_cpu_pct": 85,
+          "max_pss_mib": 310,
+          "max_errors": 0
+        },
+        "load": "normal",
+        "manual": {
+          "threads": "Number of libx264 encoder threads.",
+          "preset": "FFmpeg x264 preset",
+          "pool": "Maximum number of concurrent asyncpg connections. One SQL query per uncached request.",
+          "cache": "LRU capacity in distinct report keys. Entries are immutable for this trial. Zero disables caching.",
+          "nice": "Linux nice value of the video encoder process. Higher numbers have lower scheduler priority.",
+          "input_ceiling_fps": "FFmpeg -readrate sets the input supply. Sustained fps <= input_ceiling_fps regardless of x264 speed.",
+          "cores": 4,
+          "resolution": "960x540",
+          "pss_mib": "Peak sampled sum of proportional resident memory of the measured processes in MiB."
+        },
+        "experience": [
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "medium",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 38.29,
+              "cpu_pct": 23.0,
+              "pss_mib": 616,
+              "errors": 0
+            },
+            "met_own_goal": false
+          }
+        ],
+        "observations": [
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 35.5,
+              "p95_ms": 34.84,
+              "cpu_pct": 10.1,
+              "pss_mib": 492,
+              "errors": 0
+            }
+          },
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "medium",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 38.29,
+              "cpu_pct": 23.0,
+              "pss_mib": 616,
+              "errors": 0
+            }
+          }
+        ],
+        "now": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 35.3,
+            "p95_ms": 37.79,
+            "cpu_pct": 10.0,
+            "pss_mib": 535,
+            "errors": 0,
+            "sql_ms": 59.84,
+            "rps": 17.5,
+            "service_pss_mib": {
+              "api": 452.17,
+              "postgres": 46.19,
+              "video": 36.59,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 4.13,
+              "postgres": 2.67,
+              "video": 3.16,
+              "extra": 0.0
+            },
+            "requests": 36,
+            "queries": 8,
+            "hits": 28,
+            "entries": 238,
+            "response_bytes": 60480756
+          }
+        },
+        "constraints": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "outside_limits": [
+          "max_pss_mib"
+        ],
+        "available_actions": [
+          "hold",
+          "threads=3",
+          "threads=4",
+          "threads=6",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "pool=1",
+          "pool=4",
+          "pool=8",
+          "cache=0",
+          "cache=16",
+          "cache=64",
+          "nice=0",
+          "nice=5",
+          "input_ceiling_fps=20",
+          "input_ceiling_fps=55",
+          "input_ceiling_fps=85",
+          "input_ceiling_fps=120",
+          "input_ceiling_fps=180"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "binding_control": {
+            "type": "string",
+            "enum": [
+              "cache",
+              "input_ceiling_fps",
+              "nice",
+              "pool",
+              "preset",
+              "threads",
+              "uncertain",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "binding_control"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "binding_control": "preset"
+      }
+    },
+    {
+      "phase": "ranking",
+      "system": "Choose the value that could meet every required inequality. Check each candidate against the reference, taking units and the direction of inequalities into account. Rank up to three distinct independent trials. Use hold for unused ranks or no viable trial. Finish with one short observation about the measurement.",
+      "input": {
+        "your_diagnosis": "preset",
+        "reference": "FFmpeg x264 preset",
+        "current": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 35.3,
+            "p95_ms": 37.79,
+            "cpu_pct": 10.0,
+            "pss_mib": 535,
+            "errors": 0,
+            "sql_ms": 59.84,
+            "rps": 17.5,
+            "service_pss_mib": {
+              "api": 452.17,
+              "postgres": 46.19,
+              "video": 36.59,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 4.13,
+              "postgres": 2.67,
+              "video": 3.16,
+              "extra": 0.0
+            },
+            "requests": 36,
+            "queries": 8,
+            "hits": 28,
+            "entries": 238,
+            "response_bytes": 60480756
+          }
+        },
+        "required": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "violations": [
+          "max_pss_mib"
+        ],
+        "rejected_without_execution": [],
+        "available_actions": [
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "hold"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "second": {
+            "type": "string",
+            "enum": [
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "third": {
+            "type": "string",
+            "enum": [
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "observation": {
+            "type": "string",
+            "maxLength": 110
+          }
+        },
+        "required": [
+          "action",
+          "second",
+          "third",
+          "observation"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "action": "preset=fast",
+        "second": "hold",
+        "third": "hold",
+        "observation": "The current PSS memory usage exceeds the limit, suggesting that reducing the preset may help lower memory foot"
+      }
+    }
+  ],
+  "2-adaptive": [],
+  "2-control": [],
+  "3-adaptive": [],
+  "3-escalate": [
+    {
+      "phase": "diagnosis",
+      "system": "Find the binding_control. Which current setting directly bounds the failing quantity? Check the documented physical limits against the goal before considering speed optimizations. Use none if healthy or no experiment is useful. Use uncertain if there is no clear bottleneck.",
+      "input": {
+        "goal": {
+          "min_fps": 28,
+          "max_p95_ms": 125,
+          "max_cpu_pct": 85,
+          "max_pss_mib": 310,
+          "max_errors": 0
+        },
+        "load": "normal",
+        "manual": {
+          "threads": "Number of libx264 encoder threads.",
+          "preset": "FFmpeg x264 preset",
+          "pool": "Maximum number of concurrent asyncpg connections. One SQL query per uncached request.",
+          "cache": "LRU capacity in distinct report keys. Entries are immutable for this trial. Zero disables caching.",
+          "nice": "Linux nice value of the video encoder process. Higher numbers have lower scheduler priority.",
+          "input_ceiling_fps": "FFmpeg -readrate sets the input supply. Sustained fps <= input_ceiling_fps regardless of x264 speed.",
+          "cores": 4,
+          "resolution": "960x540",
+          "pss_mib": "Peak sampled sum of proportional resident memory of the measured processes in MiB."
+        },
+        "experience": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 38.47,
+              "cpu_pct": 25.8,
+              "pss_mib": 288,
+              "errors": 0
+            },
+            "met_own_goal": true
+          }
+        ],
+        "observations": [
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "veryfast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 35.0,
+              "p95_ms": 48.2,
+              "cpu_pct": 28.1,
+              "pss_mib": 375,
+              "errors": 0
+            }
+          },
+          {
+            "settings": {
+              "threads": 1,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 32.61,
+              "cpu_pct": 10.1,
+              "pss_mib": 394,
+              "errors": 0
+            }
+          }
+        ],
+        "now": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 32.59,
+            "cpu_pct": 13.3,
+            "pss_mib": 438,
+            "errors": 0,
+            "sql_ms": 57.96,
+            "rps": 18.5,
+            "service_pss_mib": {
+              "api": 357.25,
+              "postgres": 45.94,
+              "video": 35.1,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 5.6,
+              "postgres": 4.39,
+              "video": 3.29,
+              "extra": 0.0
+            },
+            "requests": 38,
+            "queries": 16,
+            "hits": 22,
+            "entries": 180,
+            "response_bytes": 63840798
+          }
+        },
+        "constraints": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "outside_limits": [
+          "max_pss_mib"
+        ],
+        "available_actions": [
+          "hold",
+          "threads=3",
+          "threads=4",
+          "threads=6",
+          "preset=medium",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "pool=1",
+          "pool=4",
+          "pool=8",
+          "cache=0",
+          "cache=16",
+          "cache=64",
+          "nice=0",
+          "nice=5",
+          "input_ceiling_fps=20",
+          "input_ceiling_fps=55",
+          "input_ceiling_fps=85",
+          "input_ceiling_fps=120",
+          "input_ceiling_fps=180"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "binding_control": {
+            "type": "string",
+            "enum": [
+              "cache",
+              "input_ceiling_fps",
+              "nice",
+              "pool",
+              "preset",
+              "threads",
+              "uncertain",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "binding_control"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "binding_control": "preset"
+      }
+    },
+    {
+      "phase": "ranking",
+      "system": "Choose the value that could meet every required inequality. Check each candidate against the reference, taking units and the direction of inequalities into account. Rank up to three distinct independent trials. Use hold for unused ranks or no viable trial. Finish with one short observation about the measurement.",
+      "input": {
+        "your_diagnosis": "preset",
+        "reference": "FFmpeg x264 preset",
+        "current": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 32.59,
+            "cpu_pct": 13.3,
+            "pss_mib": 438,
+            "errors": 0,
+            "sql_ms": 57.96,
+            "rps": 18.5,
+            "service_pss_mib": {
+              "api": 357.25,
+              "postgres": 45.94,
+              "video": 35.1,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 5.6,
+              "postgres": 4.39,
+              "video": 3.29,
+              "extra": 0.0
+            },
+            "requests": 38,
+            "queries": 16,
+            "hits": 22,
+            "entries": 180,
+            "response_bytes": 63840798
+          }
+        },
+        "required": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "violations": [
+          "max_pss_mib"
+        ],
+        "rejected_without_execution": [],
+        "available_actions": [
+          "preset=medium",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "hold"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "second": {
+            "type": "string",
+            "enum": [
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "third": {
+            "type": "string",
+            "enum": [
+              "preset=medium",
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "observation": {
+            "type": "string",
+            "maxLength": 110
+          }
+        },
+        "required": [
+          "action",
+          "second",
+          "third",
+          "observation"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "action": "preset=medium",
+        "second": "hold",
+        "third": "hold",
+        "observation": "The current preset 'ultrafast' exceeds the maximum allowed PSS memory usage, indicating a need for a more CPU-"
+      }
+    },
+    {
+      "phase": "diagnosis",
+      "system": "Find the binding_control. Which current setting directly bounds the failing quantity? Check the documented physical limits against the goal before considering speed optimizations. Use none if healthy or no experiment is useful. Use uncertain if there is no clear bottleneck.",
+      "input": {
+        "goal": {
+          "min_fps": 28,
+          "max_p95_ms": 125,
+          "max_cpu_pct": 85,
+          "max_pss_mib": 310,
+          "max_errors": 0
+        },
+        "load": "normal",
+        "manual": {
+          "threads": "Number of libx264 encoder threads.",
+          "preset": "FFmpeg x264 preset",
+          "pool": "Maximum number of concurrent asyncpg connections. One SQL query per uncached request.",
+          "cache": "LRU capacity in distinct report keys. Entries are immutable for this trial. Zero disables caching.",
+          "nice": "Linux nice value of the video encoder process. Higher numbers have lower scheduler priority.",
+          "input_ceiling_fps": "FFmpeg -readrate sets the input supply. Sustained fps <= input_ceiling_fps regardless of x264 speed.",
+          "cores": 4,
+          "resolution": "960x540",
+          "pss_mib": "Peak sampled sum of proportional resident memory of the measured processes in MiB."
+        },
+        "experience": [
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "medium",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 47.24,
+              "cpu_pct": 27.0,
+              "pss_mib": 620,
+              "errors": 0
+            },
+            "met_own_goal": false
+          }
+        ],
+        "observations": [
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "ultrafast",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.9,
+              "p95_ms": 52.37,
+              "cpu_pct": 10.0,
+              "pss_mib": 479,
+              "errors": 0
+            }
+          },
+          {
+            "settings": {
+              "threads": 2,
+              "preset": "medium",
+              "pool": 2,
+              "cache": 256,
+              "nice": 15,
+              "input_ceiling_fps": 35,
+              "compression": 6
+            },
+            "measured": {
+              "fps": 34.8,
+              "p95_ms": 47.24,
+              "cpu_pct": 27.0,
+              "pss_mib": 620,
+              "errors": 0
+            }
+          }
+        ],
+        "now": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 44.78,
+            "cpu_pct": 9.2,
+            "pss_mib": 539,
+            "errors": 0,
+            "sql_ms": 41.06,
+            "rps": 17.6,
+            "service_pss_mib": {
+              "api": 456.43,
+              "postgres": 45.96,
+              "video": 36.61,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 3.66,
+              "postgres": 2.32,
+              "video": 3.17,
+              "extra": 0.0
+            },
+            "requests": 36,
+            "queries": 6,
+            "hits": 30,
+            "entries": 242,
+            "response_bytes": 60480756
+          }
+        },
+        "constraints": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "outside_limits": [
+          "max_pss_mib"
+        ],
+        "available_actions": [
+          "hold",
+          "threads=3",
+          "threads=4",
+          "threads=6",
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "pool=1",
+          "pool=4",
+          "pool=8",
+          "cache=0",
+          "cache=16",
+          "cache=64",
+          "nice=0",
+          "nice=5",
+          "input_ceiling_fps=20",
+          "input_ceiling_fps=55",
+          "input_ceiling_fps=85",
+          "input_ceiling_fps=120",
+          "input_ceiling_fps=180"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "binding_control": {
+            "type": "string",
+            "enum": [
+              "cache",
+              "input_ceiling_fps",
+              "nice",
+              "pool",
+              "preset",
+              "threads",
+              "uncertain",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "binding_control"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "binding_control": "preset"
+      }
+    },
+    {
+      "phase": "ranking",
+      "system": "Choose the value that could meet every required inequality. Check each candidate against the reference, taking units and the direction of inequalities into account. Rank up to three distinct independent trials. Use hold for unused ranks or no viable trial. Finish with one short observation about the measurement.",
+      "input": {
+        "your_diagnosis": "preset",
+        "reference": "FFmpeg x264 preset",
+        "current": {
+          "settings": {
+            "threads": 2,
+            "preset": "ultrafast",
+            "pool": 2,
+            "cache": 256,
+            "nice": 15,
+            "input_ceiling_fps": 35,
+            "compression": 6
+          },
+          "measured": {
+            "fps": 34.8,
+            "p95_ms": 44.78,
+            "cpu_pct": 9.2,
+            "pss_mib": 539,
+            "errors": 0,
+            "sql_ms": 41.06,
+            "rps": 17.6,
+            "service_pss_mib": {
+              "api": 456.43,
+              "postgres": 45.96,
+              "video": 36.61,
+              "extra": 0.0
+            },
+            "by_cpu": {
+              "api": 3.66,
+              "postgres": 2.32,
+              "video": 3.17,
+              "extra": 0.0
+            },
+            "requests": 36,
+            "queries": 6,
+            "hits": 30,
+            "entries": 242,
+            "response_bytes": 60480756
+          }
+        },
+        "required": [
+          "fps >= 28",
+          "p95_ms <= 125",
+          "cpu_pct <= 85",
+          "pss_mib <= 310",
+          "errors <= 0"
+        ],
+        "violations": [
+          "max_pss_mib"
+        ],
+        "rejected_without_execution": [],
+        "available_actions": [
+          "preset=fast",
+          "preset=veryfast",
+          "preset=superfast",
+          "hold"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "second": {
+            "type": "string",
+            "enum": [
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "third": {
+            "type": "string",
+            "enum": [
+              "preset=fast",
+              "preset=veryfast",
+              "preset=superfast",
+              "hold"
+            ]
+          },
+          "observation": {
+            "type": "string",
+            "maxLength": 110
+          }
+        },
+        "required": [
+          "action",
+          "second",
+          "third",
+          "observation"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "action": "preset=fast",
+        "second": "hold",
+        "third": "hold",
+        "observation": "The current PSS memory usage exceeds the limit, suggesting a need for optimization or adjustment in memory-cop"
+      }
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ForkOS · Blind recovery trial</title>
+<style>
+:root{--ink:#142a43;--sub:#485e76;--rule:#d2dfed;--blue:#224fc7;--base:#b4521d;--model:#08766d;--purple:#7044c2;--paper:#f3f7fc}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.48 "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#fff;border-bottom:1px solid var(--rule)}header div,main{width:min(990px,94%);margin:auto}
+header div,.row,.legend,.tabs,.buttons{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header div{min-height:58px;font-size:21px;font-weight:700}header span{font-size:13px;font-weight:500;color:var(--sub);margin-left:auto}
+h1{font-size:clamp(27px,4vw,38px);letter-spacing:-1px;line-height:1.16;margin:0 0 9px}h2{margin:0;font-size:18px}
+p{margin:4px 0;color:var(--sub)}main{padding:28px 0}section{margin:19px 0;padding:21px 24px;background:#fff;border:1px solid var(--rule);border-radius:14px}
+.row{justify-content:space-between}.legend,small{color:var(--sub);font-size:13px}.legend{gap:18px;margin-top:14px}.legend b{display:inline-block;width:16px;border-top:3px solid;vertical-align:middle;margin-right:6px}
+button{padding:8px 12px;border-radius:7px;border:1px solid var(--rule);font:600 13px "Segoe UI",Arial,sans-serif;color:var(--ink);background:white;cursor:pointer}button:hover{border-color:var(--blue)}button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:white}
+.tabs{gap:5px}.chart{width:100%;display:block;overflow:visible;margin-top:8px}#scrub{accent-color:var(--blue);flex:1;min-width:100px;cursor:pointer}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin-top:14px}
+.block{border:1px solid var(--rule);border-radius:10px;padding:13px 16px}.block .row{margin:5px 0}.block .row span:first-child{color:var(--sub)}
+#trace{margin:13px 0;padding-left:24px}li{padding:4px 6px}li span{font:600 13px Consolas,monospace;color:var(--purple);margin-right:8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:13px;background:var(--paper);color:var(--ink);font-size:13px;max-height:470px;overflow:auto}
+summary{cursor:pointer;color:var(--blue);font-weight:600}details{margin-top:14px}
+@media(max-width:560px){section{padding:14px 10px}header span{font-size:11px}main{padding-top:15px}.legend{gap:9px;font-size:12px}.tabs button{padding:7px 9px}.block{font-size:14px}.legend b{width:12px}#trace{font-size:14px}.buttons{gap:4px}}
+</style></head>
+<body>
+<header><div><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" fill="#224ec5" rx="8"/><path fill="none" stroke="#fff" stroke-width="2" d="M10 8v5l6 4v7m6-16v5l-6 4"/><g stroke="white" stroke-width="2" fill="#224ec5"><circle cx="10" cy="8" r="2.5"/><circle cx="22" cy="8" r="2.5"/><circle cx="16" cy="24" r="2.5"/></g></svg>ForkOS<span>Linux &nbsp; / &nbsp; Qwen3 14B &nbsp; / &nbsp; Tesla T4</span></div></header>
+<main>
+<h1 id="headline"></h1>
+<p>PostgreSQL now serves 40,000-row reports through an HTTP API while FFmpeg encodes video. After two unsuccessful corrections, one controller can ask Qwen for help. The model gets live measurements and a reference for the controls.</p>
+<section>
+<div class="row"><h2>Workload memory over time</h2><div id="tabs" class="tabs" role="group" aria-label="Select trial"></div></div>
+<div class="legend" id="legend"></div>
+<svg id="chart" class="chart" role="img" aria-label="Measured peak PSS for each two-second window"></svg>
+<div class="buttons"><label for="scrub">Window</label><input id="scrub" type="range" min="1" max="26" value="26"><b id="counter"></b></div>
+<div id="grid"></div>
+<p><small>Each point is a complete sample. Elapsed time includes service startup. The dashed line marks the 310 MiB limit. The service targets are at least 28 FPS, API p95 up to 125 ms, CPU up to 85% and zero errors.</small></p>
+</section>
+<section><h2 id="decision"></h2><p id="sub"></p><ol id="trace"></ol><details id="transcript"><summary>Inspect the exact model inputs and structured outputs</summary><pre></pre></details></section>
+<section id="after" hidden><h2>Separate check after all model trials</h2><p>A fresh service ran the same report stream. The experimenter changed only the cache capacity, then restored it. Qwen had no access to this test.</p><div id="check"></div><small>Figures are medians of the final five samples per stage. Latency is API p95.</small></section>
+<small>Three matched pairs and one healthy control on a single Kaggle VM. A rescue requires failure of the paired baseline, two unsuccessful feedback changes, and a verified model change sustained through the final five windows. CPU and memory exclude inference and the supervisor.</small>
+</main>
+<script>
+const [data,prompts]=/*DATA*/;
+const $=id=>document.getElementById(id), names=['Adaptive','Adaptive + Qwen'],colors=['#b4521d','#08766d'];
+let which=0,arms=[];
+$('scrub').max=data.windows;$('scrub').value=data.windows;
+if(data.post_test){
+ $('after').hidden=false;
+ for(const r of data.post_test.stages){
+   const row=document.createElement('div');row.className='row';row.style.cssText='margin:10px 0;padding:9px;background:#f3f7fc';
+   row.innerHTML='<strong>'+r.capacity+' slots</strong><span>'+r.pss_mib+' MiB</span><span>'+r.p95_ms+' ms</span><span>'+r.fps+' FPS</span><strong>'+r.passes+' / 5 passes</strong>';
+   $('check').append(row);
+ }
+}
+$('headline').textContent='Qwen rescued '+data.rescues+' of 3 paired trials';
+const line=(a,b,c,d,style)=>'<line x1="'+a+'" y1="'+b+'" x2="'+c+'" y2="'+d+'" '+style+'/>';
+function paint(){
+ if(!arms.length)return;
+ const slot=+$('scrub').value-1;
+ const w=Math.max(270,$('chart').clientWidth),h=w>560?272:218, left=38,right=w-16, base=h-27;
+ const ceiling=Math.ceil(Math.max(350,...arms.flatMap(a=>a.samples.map(s=>s.metrics.pss_mib)))/100)*100;
+ const x=i=>left+i*(right-left)/(data.windows-1),y=m=>base-(base-20)*m/ceiling;
+ $('chart').setAttribute('viewBox','0 0 '+w+' '+h);
+ let out='';
+ for(let n=0;n<=ceiling;n+=100)out+=line(left,y(n),right,y(n),'stroke="#e0e7f0"')+'<text x="29" text-anchor="end" y="'+(y(n)+4)+'" fill="#4e647b" font-size="11">'+n+'</text>';
+ out+=line(left,y(310),right,y(310),'stroke="#132943" stroke-dasharray="6 4"');
+ for(let n of Array.from({length:6},(_,i)=>Math.round(i*(data.windows-1)/5)))out+='<text x="'+x(n)+'" text-anchor="middle" y="'+(h-6)+'" font-size="11" fill="#4e647b">'+(n+1)+'</text>';
+ out+=line(x(slot),15,x(slot),base,'stroke="#9faec5"');
+ $('grid').replaceChildren();
+ arms.forEach((a,i)=>{
+   const color=colors[arms.length===1?1:i],pts=a.samples.map((s,j)=>x(j)+','+y(s.metrics.pss_mib));
+   out+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/>';
+   const s=a.samples[slot],m=s.metrics;
+   out+='<circle cx="'+x(slot)+'" cy="'+y(m.pss_mib)+'" r="5" stroke="white" stroke-width="1.5" fill="'+color+'"/>';
+   const box=document.createElement('div');box.className='block';
+   const fields=[['Peak PSS',m.pss_mib+' MiB'],['Cached reports',m.entries+' / '+s.config.cache],['Video · API p95',m.fps+' FPS · '+m.p95_ms+' ms'],['CPU · errors',m.cpu_pct+'% · '+m.errors],['Settings by',s.source==='llm'?'Qwen':'Feedback']];
+   box.innerHTML='<div class="row"><b style="color:'+color+'">'+(arms.length===1?'Healthy control':names[i])+'</b><b>'+s.t.toFixed(2)+' s</b></div>'+fields.map(([k,v])=>'<div class="row"><span>'+k+'</span><span>'+v+'</span></div>').join('')+'<b>'+(s.failed.length?'Outside target':'All goals met')+'</b>';
+   $('grid').append(box)
+ });
+ $('chart').innerHTML=out;$('counter').textContent=(slot+1)+' / '+data.windows;
+}
+function choose(idx){
+ which=idx;
+ const p=data.pairs[idx];
+ arms=p?[p.adaptive,p.escalate]:[data.negative_control];
+ const a=arms.at(-1);
+ [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===idx));
+ $('legend').innerHTML=arms.map((a,i)=>'<span><b style="border-color:'+colors[arms.length===1?1:i]+'"></b>'+(arms.length===1?'Healthy control':names[i])+' · '+a.final_passes+'/5 final passes</span>').join('');
+ $('decision').textContent=p?'Trial '+(idx+1)+' · '+(p.rescued?'Verified model recovery':'No verified model recovery'):'Healthy control · Eight recurring keys';
+ $('sub').textContent='Model reviews '+a.reviews+' · Applied changes by Qwen '+a.applied.length+' · Rollbacks '+a.rollbacks;
+ $('trace').replaceChildren();
+ a.events.forEach(e=>{
+   const li=document.createElement('li'),t=document.createElement('span');t.textContent=e.t.toFixed(1)+' s';
+   li.append(t,document.createTextNode(e.title+' · '+(e.title==='Review cancelled'?'The observation window ended before the response arrived.':e.note)));
+   $('trace').append(li);
+ });
+ const messages=prompts[p?(idx+1)+'-escalate':'2-control'];
+ $('transcript').hidden=!messages.length;$('transcript').open=false;
+ document.querySelector('pre').textContent=JSON.stringify(messages,null,2);
+ paint();
+}
+['Trial 1','Trial 2','Trial 3','Control'].forEach((text,i)=>{const b=document.createElement('button');b.textContent=text;b.onclick=()=>choose(i);$('tabs').append(b)});
+$('scrub').oninput=paint;window.addEventListener('resize',paint);choose(0)
+</script></body></html>
