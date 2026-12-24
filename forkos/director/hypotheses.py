@@ -1,8 +1,9 @@
 """Test competing explanations using only this incident's measured evidence."""
 
 from .model import object_schema
+from .pointwise import evaluate, inputs
 from .review import evidence, options, summarize
-from .selection import choice, comparison, review_fields
+from .selection import comparison
 
 DIAGNOSE = (
     "Form two competing, measurable hypotheses for a violated metric. Use the per-service measurements "
@@ -11,15 +12,6 @@ DIAGNOSE = (
     "the predicted direction of change in that metric from the last pre-change sample. "
     "Use binding_control for the first action and alternative_control for a different action. "
     "Treat contradicted predictions as evidence when revising the hypotheses."
-)
-TEST = (
-    "Independently review two unranked experiments. Their order is arbitrary and their service labels "
-    "are unverified. Determine the direction required to meet the limit. Identify the service most "
-    "likely to explain the gap using its measured contribution and trend. Estimate each action's effect "
-    "on the metric afresh. Compare the plausible size and direction of the effects to the gap. "
-    "Treat previous tests as observations under changing demand. If an earlier trial failed, explore "
-    "a different mechanism unless the measurements support another test of the same control. "
-    "Choose the action most likely to meet all limits or hold if neither is useful."
 )
 
 
@@ -86,25 +78,24 @@ async def propose(model, policy, trials, previous, docs):
     review = comparison(
         prompt, diagnosis, reverse=getattr(model, "reverse_candidates", False)
     )
-    answer = await model.complete(TEST, review, object_schema(review_fields(review)))
-    direction = choice(review, answer)
+    answer = await evaluate(model, inputs(review))
     action = answer["action"]
-    if direction is None:
+    if action == "hold":
         return {
             "decision": "hold",
             "config": choices["hold"],
             "action": "hold",
             "ranked": [],
-            "observation": "Neither experiment selected.",
+            "observation": "No unique positive score.",
             "review": answer,
             "diagnosis": diagnosis,
         }
     chosen = "primary" if action == proposals[0] else "alternative"
     claims = {}
     for key, (label, option, _) in candidates.items():
-        first = option == review["candidates"][0]["action"]
-        effect = answer["first_effect" if first else "second_effect"]
-        claims[key] = f"{label} / {option} would {effect} {metric}."
+        effect = answer["assessments"][option]["effect"]
+        claims[key] = f"{label} / {option} forecast for {metric}: {effect}."
+    direction = answer["assessments"][action]["effect"]
     config = choices[action]
     return {
         "decision": "try",

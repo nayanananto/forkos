@@ -7,7 +7,8 @@ from contextlib import asynccontextmanager
 import pytest
 
 from benchmarks.blind_exports import GOAL
-from forkos.director.hypotheses import DIAGNOSE, TEST, compare
+from forkos.director.hypotheses import DIAGNOSE, compare
+from forkos.director.pointwise import EVALUATE
 from forkos.director.session import Director
 
 
@@ -31,15 +32,14 @@ def test_retry_from_evidence(tmp_path):
                     "alternative_control": "pool=4",
                     "alternative_direction": "decrease",
                 }
-            assert system == TEST
-            action = "pool=4" if retry else "pool=1"
-            assert action in schema["properties"]["action"]["enum"]
+            assert system == EVALUATE
+            assert "candidates" not in context and "action" not in schema["properties"]
+            good = context["experiment"]["action"] == ("pool=4" if retry else "pool=1")
             return {
-                "action": action,
-                "driver": "uncertain",
-                "required_direction": "decrease",
-                "first_effect": "decrease",
-                "second_effect": "decrease",
+                "expected_value": 250,
+                "all_pass_pct": 80 if good else 20,
+                "new_violation_pct": 10,
+                "confidence_pct": 70,
             }
 
     @asynccontextmanager
@@ -84,9 +84,9 @@ def test_retry_from_evidence(tmp_path):
     asyncio.run(run())
     assert lab.stage == "offline"
     assert [c["pool"] for c in changes] == [2, 2, 2, 1, 2, 4]
-    assert len(prompts) == 4 and not prompts[0]["experiments"]
-    assert "pool=1" in [c["action"] for c in prompts[1]["candidates"]]
-    assert "pool=1" not in [c["action"] for c in prompts[3]["candidates"]]
+    assert len(prompts) == 6 and not prompts[0]["experiments"]
+    assert prompts[1]["experiment"]["action"] == "pool=1"
+    assert all(p["experiment"]["action"] != "pool=1" for p in prompts[4:])
     experiments = [
         row["experiment"]
         for row in map(
@@ -98,9 +98,9 @@ def test_retry_from_evidence(tmp_path):
     first, second = experiments
     assert first["mean_change"] == 50 and not first["direction_matched"]
     assert not first["all_limits_met"]
-    assert prompts[2]["experiments"] == [first]
-    assert prompts[3]["completed_tests"][0]["after"] == first["after"]
-    assert prompts[3]["candidates"][0]["previous_tests"][0]["action"] == "pool=1"
+    assert prompts[3]["experiments"] == [first]
+    assert prompts[4]["completed_tests"][0]["after"] == first["after"]
+    assert prompts[4]["experiment"]["previous_tests"][0]["action"] == "pool=1"
     assert second["direction_matched"] and second["all_limits_met"]
     assert second["after"] == [220, 220]
     lab.fresh()
@@ -122,11 +122,11 @@ def test_direction_is_separate_from_goal(new_value, matched):
 def test_prompt_and_result_tampering_fails():
     import hashlib
 
-    from benchmarks.hypothesis_audit import SELECTION, verify_test
+    from benchmarks.hypothesis_audit import POINTWISE, verify_test
 
     assert [
-        hashlib.sha256(prompt.encode()).hexdigest() for prompt in (DIAGNOSE, TEST)
-    ] == list(SELECTION.values())
+        hashlib.sha256(prompt.encode()).hexdigest() for prompt in (DIAGNOSE, EVALUATE)
+    ] == list(POINTWISE.values())
     prediction = {"metric": "fps", "direction": "increase", "hypothesis": "primary"}
     action = {**prediction, "action": "threads=3"}
     diag = {"primary": "Test parallelism."}
@@ -197,18 +197,16 @@ def test_structured_contract(fault):
                     }.get(fault, "pool=4"),
                     "alternative_direction": "decrease",
                 }
-            assert schema["properties"]["action"]["enum"] == [
-                "threads=4",
-                "pool=4",
-                "hold",
-            ]
-            return {
-                "action": "threads=6" if fault == "unproposed" else "hold",
-                "driver": "uncertain",
-                "required_direction": "increase",
-                "first_effect": "increase",
-                "second_effect": "decrease",
+            assert "action" not in schema["properties"]
+            estimate = {
+                "expected_value": 21,
+                "all_pass_pct": 30,
+                "new_violation_pct": 10,
+                "confidence_pct": 50,
             }
+            if fault == "unproposed":
+                estimate["action"] = "threads=6"
+            return estimate
 
     task = propose(
         Fake(),
@@ -376,3 +374,95 @@ def test_matched_order_counts_do_not_mix_schema_and_candidates():
     assert result["flips"] == {"candidates_only": 1, "enum_only": 0, "both": 1}
     with pytest.raises(ValueError):
         summarize(probes[:-1], live)
+
+
+@pytest.mark.parametrize("margin", [10, 0, -5])
+def test_no_position_tiebreak(margin):
+    from forkos.director.pointwise import decide
+
+    req = [
+        {
+            "metric": "z",
+            "current": {"measured": {"z": 5}},
+            "experiment": {"service": "s", "action": name},
+        }
+        for name in ("x=1", "y=1")
+    ]
+    a = {
+        "expected_value": 4,
+        "all_pass_pct": 30 + margin,
+        "new_violation_pct": 30,
+        "confidence_pct": 93,
+    }
+    b = dict(a, confidence_pct=20)
+    assert decide(req, [a, b])["action"] == "hold"
+    winner = dict(a, all_pass_pct=80)
+    expected = decide(req, [winner, b])
+    assert expected["action"] == "x=1"
+    assert expected == decide(req[::-1], [b, winner])
+    assert (
+        decide(req, [dict(a, all_pass_pct=1), dict(b, all_pass_pct=5)])["action"]
+        == "hold"
+    )
+
+
+def test_probe_calls_the_model_in_both_orders():
+    import io
+
+    from benchmarks.point_probe import probe
+
+    seen = []
+
+    class Fake:
+        async def complete(self, system, context, schema):
+            assert system == EVALUATE
+            assert "candidates" not in context and "experiment" in context
+            name = context["experiment"]["action"]
+            seen.append(name)
+            return {
+                "expected_value": 7,
+                "all_pass_pct": 25 if name == "u=1" else 90,
+                "new_violation_pct": 8,
+                "confidence_pct": 75,
+            }
+
+    req = [
+        {
+            "metric": "z",
+            "current": {"measured": {"z": 5}},
+            "experiment": {"service": "s", "action": name},
+        }
+        for name in ("u=1", "v=1")
+    ]
+    out = io.StringIO()
+    asyncio.run(probe(Fake(), {"live": [req]}, out))
+    assert seen == ["u=1", "v=1", "v=1", "u=1"]
+    records = list(map(json.loads, out.getvalue().splitlines()))
+    assert (
+        len(records) == 2 and records[0]["input_sha256"] != records[1]["input_sha256"]
+    )
+    assert all(r["action"] == "v=1" for r in records)
+    assert records[0]["assessments"] == records[1]["assessments"]
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("expected_value", float("nan")),
+        ("all_pass_pct", True),
+        ("new_violation_pct", -1),
+        ("confidence_pct", 101),
+    ],
+)
+def test_invalid_single_estimate_fails_closed(name, value):
+    from forkos.director.pointwise import score
+
+    response = {
+        "expected_value": 40,
+        "all_pass_pct": 40,
+        "new_violation_pct": 2,
+        "confidence_pct": 75,
+    }
+    response[name] = value
+    with pytest.raises(ValueError):
+        score(response)

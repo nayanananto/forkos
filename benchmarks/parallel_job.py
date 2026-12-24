@@ -29,12 +29,15 @@ def build(
     extended=False,
     hypotheses=False,
     check_order=None,
+    pointwise_prior=None,
 ):
-    hypotheses = hypotheses or check_order is not None
+    hypotheses = hypotheses or check_order is not None or pointwise_prior is not None
     extended = extended or hypotheses
     blind_exports = blind_exports or extended
     rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     files = FILES.copy()
+    if hypotheses and check_order is None:
+        files.append("benchmarks/point_probe.py")
     if check_order is not None:
         files.extend(["benchmarks/selection_probe.py", "benchmarks/gpu_trial.py"])
     if blind_exports:
@@ -79,6 +82,16 @@ def build(
             json.dumps(requests, ensure_ascii=False).encode()
         ).decode()
         script = script.replace('ORDER_DATA = ""', f'ORDER_DATA = "{payload}"', 1)
+    if pointwise_prior is not None:
+        from .selection_probe import originals
+
+        contexts = [row["input"] for row in originals(pointwise_prior)]
+        if not contexts or 'PRIOR_INPUTS = ""' not in script:
+            raise ValueError("Missing committed replay support or prior contexts")
+        payload = base64.b64encode(
+            json.dumps(contexts, ensure_ascii=False).encode()
+        ).decode()
+        script = script.replace('PRIOR_INPUTS = ""', f'PRIOR_INPUTS = "{payload}"', 1)
     compile(script, "trial.py", "exec")
     output.write_text(script, encoding="utf8")
     print(rev, len(script))
@@ -93,6 +106,7 @@ if __name__ == "__main__":
     mode.add_argument("--blind-extended", action="store_true")
     mode.add_argument("--hypotheses", action="store_true")
     mode.add_argument("--check-order", type=Path)
+    mode.add_argument("--pointwise-prior", type=Path)
     args = parser.parse_args()
     build(
         args.output,
@@ -101,4 +115,5 @@ if __name__ == "__main__":
         args.blind_extended,
         args.hypotheses,
         args.check_order,
+        args.pointwise_prior,
     )

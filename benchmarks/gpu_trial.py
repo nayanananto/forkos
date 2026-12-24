@@ -25,6 +25,7 @@ BLIND_EXPORTS = False
 EXTENDED = False
 HYPOTHESES = False
 ORDER_DATA = ""
+PRIOR_INPUTS = ""
 OUT = Path("/kaggle/working")
 API = "http://127.0.0.1:11434/api/"
 
@@ -126,7 +127,7 @@ def setup(tmp, home):
                 "archive_sha256": ARCHIVE,
                 "strategy": "order_check"
                 if ORDER_DATA
-                else "independent_selection"
+                else "pointwise"
                 if HYPOTHESES
                 else "extended_exports"
                 if EXTENDED
@@ -335,6 +336,15 @@ def experiment(tmp, project, py, home, models, reply):
                 )
                 run(py, "-m", module, str(n), timeout=990, **args)
                 check_gpu(result / "device_after.json")
+                if HYPOTHESES and n == 3:
+                    note("Live work complete. Scoring frozen hypotheses in both orders")
+                    if PRIOR_INPUTS:
+                        (folder / "prior.json").write_bytes(
+                            base64.b64decode(PRIOR_INPUTS, validate=True)
+                        )
+                    env["FORKOS_MODEL_TIMINGS"] = "results/probe.ndjson"
+                    run(py, "-m", "benchmarks.point_probe", timeout=950, **args)
+                    check_gpu(result / "device_after_probe.json")
                 if EXTENDED and not HYPOTHESES and n == 3:
                     note("Blind sessions ended. Checking one factor without inference")
                     run(py, "-m", "benchmarks.export_check", timeout=210, **args)
