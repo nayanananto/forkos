@@ -36,6 +36,19 @@ def evidence(policy, trials, previous, docs, choices):
                     "errors",
                     "sql_ms",
                     "rps",
+                    *(
+                        (
+                            "service_pss_mib",
+                            "by_cpu",
+                            "requests",
+                            "queries",
+                            "hits",
+                            "entries",
+                            "response_bytes",
+                        )
+                        if "service_pss_mib" in metrics
+                        else ()
+                    ),
                 )
                 if k in metrics
             },

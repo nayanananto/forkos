@@ -22,7 +22,14 @@ from .policy import PROFILES, initial, policy, read_request
 from .review import screen
 
 LOG = logging.getLogger(__name__)
-STRATEGIES = ("hybrid", "traditional", "parallel", "adaptive", "adaptive_parallel")
+STRATEGIES = (
+    "hybrid",
+    "traditional",
+    "parallel",
+    "adaptive",
+    "adaptive_parallel",
+    "escalate",
+)
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -43,6 +50,13 @@ async def local_tools(distro):
     else:
         cmd = sys.executable
         args = ["-B", "-m", "forkos.director.worker"] + (["--light"] if light else [])
+    trace = os.getenv("FORKOS_EXPORT_TRACE")
+    if trace:
+        if distro or light or not trace.isdecimal() or len(trace) > 6:
+            raise ValueError(
+                "Exports require a full native Linux session and a numeric trace ID."
+            )
+        args.extend(["--export-trace", trace])
     spec = StdioServerParameters(command=cmd, args=args, cwd=str(ROOT))
     async with (
         stdio_client(spec) as (reader, writer),
@@ -153,7 +167,7 @@ class Director:
 
     @property
     def adaptive(self):
-        return self.strategy in ("adaptive", "adaptive_parallel")
+        return self.strategy in ("adaptive", "adaptive_parallel", "escalate")
 
     def start(self, strategy="hybrid"):
         if strategy not in STRATEGIES:
@@ -640,6 +654,8 @@ class Director:
             self.fallback = None
             self.memory.append({**trial, "policy": self.policy, "load": self.mode})
             self.rejected.append(self.cfg)
+            if self.strategy == "escalate" and self.model_trials < 2:
+                self.consulted = False
             self.event(
                 "llm",
                 "Trial rejected",
@@ -691,7 +707,11 @@ class Director:
                     + ".",
                 )
                 return
-        if self.strategy == "hybrid" and not self.consulted:
+        if (
+            self.strategy in ("hybrid", "escalate")
+            and not self.consulted
+            and self.attempts + self.model_trials < 4
+        ):
             await self.consult(False)
             return
         if self.parallel:

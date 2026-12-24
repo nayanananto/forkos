@@ -21,9 +21,13 @@ FILES = [
 ]
 
 
-def build(output, contention=False):
+def build(output, contention=False, blind_exports=False):
     rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    files = FILES + (["benchmarks/contention.py"] if contention else [])
+    files = FILES.copy()
+    if blind_exports:
+        files.append("benchmarks/blind_exports.py")
+    elif contention:
+        files.append("benchmarks/contention.py")
     source = subprocess.check_output(
         ["git", "archive", "--format=zip", f"--prefix=forkos-{rev}/", rev, "--", *files]
     )
@@ -34,7 +38,11 @@ def build(output, contention=False):
     script = (
         script[: script.index("REV = ")] + header + script[script.index("OLLAMA = ") :]
     )
-    if contention:
+    if blind_exports:
+        if "BLIND_EXPORTS = False" not in script:
+            raise ValueError("Commit the blind harness before building")
+        script = script.replace("BLIND_EXPORTS = False", "BLIND_EXPORTS = True", 1)
+    if contention or blind_exports:
         if "CONTENTION = False" not in script:
             raise ValueError("Commit the contention harness before building")
         script = script.replace("CONTENTION = False", "CONTENTION = True", 1)
@@ -46,6 +54,8 @@ def build(output, contention=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--contention", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--contention", action="store_true")
+    mode.add_argument("--blind-exports", action="store_true")
     args = parser.parse_args()
-    build(args.output, args.contention)
+    build(args.output, args.contention, args.blind_exports)

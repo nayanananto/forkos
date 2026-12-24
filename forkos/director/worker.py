@@ -20,6 +20,7 @@ from mcp.server.fastmcp import FastMCP
 
 from benchmarks.mixed.measure import SQL, p95, snapshot
 
+from . import exports
 from .controls import BASE, GZIP_LOADS, LOADS, legal
 
 now = time.monotonic
@@ -113,7 +114,13 @@ class Services:
         self.cache = OrderedDict()
         self.frames = deque(maxlen=100)
         self.results = deque(maxlen=1500)
-        self.rng = random.Random(32)
+        self.export_trace = (
+            int(sys.argv[sys.argv.index("--export-trace") + 1])
+            if "--export-trace" in sys.argv
+            else None
+        )
+        self.rng = random.Random(32 if self.export_trace is None else self.export_trace)
+        self.delivered = 0
         self.inflight = set()
         self.bg = []
         self.seq = 0
@@ -170,6 +177,8 @@ class Services:
         key = int(request.match_info["key"])
         if not 0 <= key < 700:
             raise web.HTTPBadRequest()
+        if self.export_trace is not None:
+            return await self.report(key)
         if key in self.cache:
             self.cache.move_to_end(key)
             return web.json_response([self.cache[key], True, 0])
@@ -185,14 +194,48 @@ class Services:
                 self.cache.popitem(last=False)
         return web.json_response([val, False, now() - start])
 
+    async def report(self, key):
+        hit = key in self.cache
+        if hit:
+            self.cache.move_to_end(key)
+            body = self.cache[key][:]
+            sql = 0
+        else:
+            epoch = self.generation
+            began = now()
+            async with self.slots:
+                body = await exports.query(
+                    self.pool, 1 + key * self.scale, 40 * self.scale
+                )
+                self.queries += 1
+            sql = now() - began
+            if self.cfg["cache"] and epoch == self.generation:
+                if key in self.cache:
+                    self.cache.pop(key).close()
+                self.cache[key] = exports.resident(body)
+                while len(self.cache) > self.cfg["cache"]:
+                    self.cache.popitem(last=False)[1].close()
+        return web.Response(
+            body=body,
+            content_type="application/octet-stream",
+            headers={"X-Hit": str(int(hit)), "X-SQL": str(sql)},
+        )
+
     async def fetch(self, key, due, epoch):
         try:
             async with self.client.get(self.url + str(key)) as reply:
                 reply.raise_for_status()
-                val, hit, sql = await reply.json()
                 n = 40 * self.scale
-                if val != n * (2 * (1 + key * self.scale) + n - 1) // 2:
-                    raise ValueError("incorrect range total")
+                if self.export_trace is not None:
+                    body = await reply.read()
+                    exports.validate(body, 1 + key * self.scale, n)
+                    hit = reply.headers["X-Hit"] == "1"
+                    sql = float(reply.headers["X-SQL"])
+                    self.delivered += len(body)
+                else:
+                    val, hit, sql = await reply.json()
+                    if val != n * (2 * (1 + key * self.scale) + n - 1) // 2:
+                        raise ValueError("incorrect range total")
                 row = (now() - due, hit, sql, 0)
         except (TimeoutError, ClientError, ValueError, OSError):
             row = (max(4.0, now() - due), False, 0, 1)
@@ -212,6 +255,8 @@ class Services:
                 if self.trace_index % 9
                 else 450 + self.trace_index % 230
             )
+            if self.export_trace == 0:
+                key = self.trace_index % 8
             if len(self.inflight) < 48:
                 task = asyncio.create_task(self.fetch(key, deadline, self.generation))
                 self.inflight.add(task)
@@ -340,11 +385,13 @@ class Services:
             self.slots = asyncio.Semaphore(cfg["pool"])
         if reset_trace:
             self.cache.clear()
-            self.rng.seed(32)
+            self.rng.seed(32 if self.export_trace is None else self.export_trace)
             self.trace_index = 0
         self.cfg, self.mode = cfg.copy(), mode
         while len(self.cache) > cfg["cache"]:
-            self.cache.popitem(last=False)
+            _, item = self.cache.popitem(last=False)
+            if self.export_trace is not None:
+                item.close()
         self.generation += 1
         self.results.clear()
         priority = os.getpriority(os.PRIO_PROCESS, self.encoder.pid)
@@ -391,6 +438,7 @@ class Services:
         before, mem = snapshot(groups)
         self.results.clear()
         sent, queries = self.sent, self.queries
+        delivered = self.delivered
         for _ in range(4):
             await asyncio.sleep(0.5)
             _, size = snapshot(groups)
@@ -407,6 +455,16 @@ class Services:
         if len(frames) > 1:
             fps = (frames[-1][1] - frames[0][1]) / (frames[-1][0] - frames[0][0])
         self.seq += 1
+        counters = {}
+        if self.export_trace is not None:
+            counters = {
+                "response_bytes": self.delivered - delivered,
+                "entries": len(self.cache),
+                "service_pss_mib": {
+                    k: round(sum(p.memory_full_info().pss for p in group) / 1048576, 2)
+                    for k, group in groups.items()
+                },
+            }
         return {
             "seq": self.seq,
             "config": self.cfg,
@@ -422,6 +480,7 @@ class Services:
                 "errors": sum(x[3] for x in rows) if rows else 1,
                 "requests": len(rows),
                 "rps": round(len(rows) / duration, 1),
+                **counters,
                 "hits": sum(x[1] for x in rows),
                 "sent": self.sent - sent,
                 "queries": self.queries - queries,
