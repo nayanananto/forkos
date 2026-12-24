@@ -15,6 +15,10 @@ button{padding:8px 12px;border-radius:7px;border:1px solid var(--rule);font:600 
 .tabs{gap:5px}.chart{width:100%;display:block;overflow:visible;margin-top:8px}#scrub{accent-color:var(--blue);flex:1;min-width:100px;cursor:pointer}
 #grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin-top:14px}
 .block{border:1px solid var(--rule);border-radius:10px;padding:13px 16px}.block .row{margin:5px 0}.block .row span:first-child{color:var(--sub)}
+#trials{display:grid;gap:12px;overflow-wrap:anywhere}
+#trials article{margin-top:15px;background:#f7f9fd;border-left:3px solid var(--purple);padding:13px 16px;border-radius:0 7px 7px 0}
+#trials strong{color:var(--model)}#trials p{margin:5px 0}
+#trials button{margin-top:5px;font-size:12px}
 #trace{margin:13px 0;padding-left:24px}li{padding:4px 6px}li span{font:600 13px Consolas,monospace;color:var(--purple);margin-right:8px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:13px;background:var(--paper);color:var(--ink);font-size:13px;max-height:470px;overflow:auto}
 summary{cursor:pointer;color:var(--blue);font-weight:600}details{margin-top:14px}
@@ -33,7 +37,7 @@ summary{cursor:pointer;color:var(--blue);font-weight:600}details{margin-top:14px
 <div id="grid"></div>
 <p><small>Each point is a complete sample. Elapsed time includes service startup. The dashed line marks the 310 MiB limit. The service targets are at least 28 FPS, API p95 up to 125 ms, CPU up to 85% and zero errors.</small></p>
 </section>
-<section><h2 id="decision"></h2><p id="sub"></p><ol id="trace"></ol><details id="transcript"><summary>Inspect the exact model inputs and structured outputs</summary><pre></pre></details></section>
+<section><h2 id="decision"></h2><p id="sub"></p><div id="trials"></div><ol id="trace"></ol><details id="transcript"><summary>Inspect the exact model inputs and structured outputs</summary><pre></pre></details></section>
 <section id="after" hidden><h2>Separate check after all model trials</h2><p>A fresh service ran the same report stream. The experimenter changed only the cache capacity, then restored it. Qwen had no access to this test.</p><div id="check"></div><small>Figures are medians of the final five samples per stage. Latency is API p95.</small></section>
 <small>Three matched pairs and one healthy control on a single Kaggle VM. A rescue requires failure of the paired baseline, two unsuccessful feedback changes, and a verified model change sustained through the final five windows. CPU and memory exclude inference and the supervisor.</small>
 </main>
@@ -77,6 +81,45 @@ function paint(){
  });
  $('chart').innerHTML=out;$('counter').textContent=(slot+1)+' / '+data.windows;
 }
+function showTests(messages,a){
+ const section=$('trials');section.replaceChildren();
+ const outcomes=[...(a.experiments||[])];
+ for(const m of messages){
+   const diag=m.input?.hypotheses, choice=m.output;
+   if(!diag||!choice)continue;
+   const box=document.createElement('article');
+   function add(tag,value){
+     const item=document.createElement(tag);item.textContent=value;
+     box.append(item);return item;
+   }
+   const retry=m.input.experiments?.length;
+   add('b', (retry?'Revised hypotheses':'Competing hypotheses')+' · '+diag.service);
+   for(const key of ['primary','alternative']){
+     const selected=key===choice.hypothesis;
+     add('p',(selected?'Selected · ':'Other · ')+diag[key]);
+   }
+   const i=outcomes.findIndex(x=>x.action===choice.action);
+   const test=i>=0?outcomes.splice(i,1)[0]:null;
+   if(choice.action==='hold')add('p','Qwen chose to hold the current settings.');
+   else {
+     const metric=choice.metric.replaceAll('_',' ');
+     add('p','Proposed '+choice.action+' · Expected '+metric+' to '+choice.direction+'.');
+     if(!test)add('p','No completed measurement for this proposal.');
+     else{
+       const result=test.all_limits_met?'Both checks passed':'Targets still missed';
+       add('strong',result+' · '+metric+' went from '+test.before+' to '+test.after.join(' and ')+'.');
+       const row=add('div','');
+       for(const win of [test.before_seq,...test.after_seq]){
+         const b=add('button',(win===test.before_seq?'Before':'After')+' · '+win);
+         b.style.marginRight='5px';
+         b.onclick=()=>{$('scrub').value=win;paint();$('chart').scrollIntoView({block:'center'})};
+         row.append(b);
+       }
+     }
+   }
+   section.append(box);
+ }
+}
 function choose(idx){
  which=idx;
  const p=data.pairs[idx];
@@ -92,7 +135,8 @@ function choose(idx){
    li.append(t,document.createTextNode(e.title+' · '+(e.title==='Review cancelled'?'The observation window ended before the response arrived.':e.note)));
    $('trace').append(li);
  });
- const messages=prompts[p?(idx+1)+'-escalate':'2-control'];
+ const messages=prompts[p?(idx+1)+'-'+a.controller:'2-control'];
+ showTests(messages,a);
  $('transcript').hidden=!messages.length;$('transcript').open=false;
  document.querySelector('pre').textContent=JSON.stringify(messages,null,2);
  paint();

@@ -111,3 +111,38 @@ def test_direction_is_separate_from_goal(new_value, matched):
     result = compare(test, data)
     assert result["direction_matched"] is matched
     assert not result["all_limits_met"]
+
+
+def test_prompt_and_result_tampering_fails():
+    import hashlib
+
+    from benchmarks.hypothesis_audit import SYSTEM, verify_test
+
+    assert [
+        hashlib.sha256(prompt.encode()).hexdigest() for prompt in (DIAGNOSE, TEST)
+    ] == list(SYSTEM.values())
+    prediction = {"metric": "fps", "direction": "increase", "hypothesis": "primary"}
+    action = {**prediction, "action": "threads=3"}
+    diag = {"primary": "Test parallelism."}
+    before = {"seq": 3, "metrics": {"fps": 21}}
+    after = [
+        {"seq": i, "epoch": 3, "metrics": {"fps": 40}, "failed": []} for i in (4, 5)
+    ]
+    trial = {
+        "epoch": 3,
+        "claim": diag["primary"],
+        "action": action["action"],
+        "prediction": prediction,
+        "before_seq": 3,
+        "before": 21,
+    }
+    measured = compare(trial, after)
+    verify_test(measured, before, after, action, diag, 3)
+    for field, value in (
+        ("action", "threads=4"),
+        ("after", [42, 42]),
+        ("before_seq", 1),
+        ("direction_matched", False),
+    ):
+        with pytest.raises(ValueError):
+            verify_test({**measured, field: value}, before, after, action, diag, 3)

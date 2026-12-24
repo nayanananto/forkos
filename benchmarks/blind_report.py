@@ -29,7 +29,11 @@ DEFAULT_WINDOWS = 26
 SEEDS = (32, 182, 683)
 
 
-def audit_prompts(rows, calls):
+def audit_prompts(rows, calls, hypotheses=False):
+    hashes = SYSTEM
+    if hypotheses:
+        from .hypothesis_audit import SYSTEM as hashes
+
     messages = []
     last = None
     for r in rows:
@@ -43,7 +47,7 @@ def audit_prompts(rows, calls):
                 else "ranking"
             )
             require(
-                hashlib.sha256(r["system"].encode()).hexdigest() == SYSTEM[phase],
+                hashlib.sha256(r["system"].encode()).hexdigest() == hashes[phase],
                 "System prompt changed",
             )
             require(
@@ -52,7 +56,7 @@ def audit_prompts(rows, calls):
                 and last["policy"]["limits"] == GOALS,
                 "Model context mismatch",
             )
-            if phase == "diagnosis":
+            if phase == "diagnosis" or hypotheses:
                 require(
                     ctx["load"] == "normal" and ctx["goal"] == GOALS,
                     "Unexpected scenario metadata",
@@ -60,6 +64,11 @@ def audit_prompts(rows, calls):
                 require(
                     set(ctx)
                     <= {
+                        *(
+                            {"preceding_windows", "experiments", "hypotheses"}
+                            if hypotheses
+                            else set()
+                        ),
                         "goal",
                         "load",
                         "manual",
@@ -170,12 +179,12 @@ def sustained_miss(samples):
     )
 
 
-def arm_report(root, label, limit):
+def arm_report(root, label, limit, assisted="escalate"):
     folder = root / label
     (file,) = folder.glob("*.jsonl")
     rows = ndjson(file)
     samples, events = measurements(rows)
-    arm = "adaptive" if label == "adaptive" else "escalate"
+    arm = "adaptive" if label == "adaptive" else assisted
     require(events[0]["detail"]["strategy"] == arm, "Unexpected controller")
     require(
         len(samples) == limit
@@ -202,7 +211,12 @@ def arm_report(root, label, limit):
     )
     timing = folder / "inference.ndjson"
     calls = ndjson(timing) if timing.exists() else []
-    messages = audit_prompts(rows, calls)
+    messages = audit_prompts(rows, calls, arm == "hypothesis")
+    extra = {}
+    if arm == "hypothesis":
+        from .hypothesis_audit import audit_learning
+
+        extra["experiments"] = audit_learning(rows)
     reviews = [e for e in events if e["title"] == "LLM intervention"]
     actions = [e for e in writes if e["source"] == "llm"]
     if arm == "adaptive":
@@ -260,6 +274,7 @@ def arm_report(root, label, limit):
     final = [s["metrics"] for s in samples[-5:]]
     return (
         {
+            **extra,
             "controller": label,
             "success": ok,
             "missed_twice": sustained_miss(samples),
@@ -423,12 +438,18 @@ def analyze(root):
     manifest = load(root / "experiment.json")
     act = load(root / "activation.json")
     require(
-        manifest["strategy"] in ("blind_exports", "extended_exports")
+        manifest["strategy"] in ("blind_exports", "extended_exports", "hypotheses")
         and act["model"] == MODEL
         and act["digest"] == DIGEST,
         "Different experiment",
     )
-    extended = manifest["strategy"] == "extended_exports"
+    hypotheses = manifest["strategy"] == "hypotheses"
+    assisted = "hypothesis" if hypotheses else "escalate"
+    extended = manifest["strategy"] == "extended_exports" or hypotheses
+    if hypotheses:
+        require(
+            not (root / "live-3/intervention.jsonl").exists(), "Unexpected post-test"
+        )
     limit = 44 if extended else DEFAULT_WINDOWS
     devices = [root / "initial-device.json"]
     if extended:
@@ -445,10 +466,10 @@ def analyze(root):
         )
         devices.append(folder / "device_after.json")
         protocol = load(folder / "protocol.json")
-        order = [["adaptive", seed], ["escalate", seed]]
+        order = [["adaptive", seed], [assisted, seed]]
         if n == 2:
             order.reverse()
-            order.append(["escalate", 0])
+            order.append([assisted, 0])
         require(
             protocol
             == {
@@ -466,11 +487,11 @@ def analyze(root):
             t = ndjson(next((folder / label).glob("*.jsonl")))[0]["time"]
             require(t > last, "Incorrect arm order")
             last = t
-            info, prompts, measured = arm_report(folder, label, limit)
+            info, prompts, measured = arm_report(folder, label, limit, assisted)
             conversations[f"{n}-{label}"] = prompts
             calls.extend({**x, "round": n, "arm": label} for x in measured)
             if stream:
-                pair[label] = info
+                pair["adaptive" if label == "adaptive" else "escalate"] = info
             else:
                 control = info
         a, b = pair["adaptive"], pair["escalate"]
@@ -495,7 +516,7 @@ def analyze(root):
         {
             "manifest": manifest,
             "windows": limit,
-            "post_test": intervention(root) if extended else None,
+            "post_test": intervention(root) if extended and not hypotheses else None,
             "model": MODEL,
             "goals": GOALS,
             "activation_s": act["first_activation_s"],

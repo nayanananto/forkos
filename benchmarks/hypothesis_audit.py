@@ -1,0 +1,168 @@
+"""Offline replay of the hypothesis protocol. Never imported by the live worker."""
+
+import hashlib
+import json
+from statistics import mean
+
+from forkos.director.review import evidence, options, summarize
+
+from .live_report import require
+
+# Fixed before reviewing any outcomes. Reference text is from the earlier extended run.
+SYSTEM = {
+    "diagnosis": "29e5566bea9593ee3de3fae102192f8bdfe1e4035786aacd057d8db887cde0b1",
+    "ranking": "6b1a4abc9b146c4b7692c8fd4126097d5a41fb22d53ccebfe704126a6c41f2c4",
+}
+REFERENCE = "3990241e89ac164684d59d502e2cfa851f236eb29b7d6c59090eb5141b3c4ff5"
+
+
+def replay_prompt(context, incident, samples, experiments, cores, screened):
+    docs = context["docs"]
+    static = {
+        k: v
+        for k, v in docs.items()
+        if k
+        not in (
+            "cores",
+            "screening",
+            "readrate_help",
+            "load_help",
+            "preceding_windows",
+            "experiments",
+        )
+    }
+    require(
+        hashlib.sha256(json.dumps(static, sort_keys=True).encode()).hexdigest()
+        == REFERENCE
+        and docs["cores"] == cores,
+        "Reference changed",
+    )
+    require(docs["screening"] == screened, "Unexpected screening hints")
+    trials = context["trials"]
+    for trial in trials + context["previous"]:
+        require(
+            any(
+                all(t[k] == trial[k] for k in ("config", "metrics", "failed"))
+                for t in samples
+            ),
+            "Unobserved experience",
+        )
+    require(
+        incident
+        and trials[-1]["metrics"] == incident[-1]["metrics"]
+        and trials[-1]["config"] == incident[-1]["config"],
+        "Stale context",
+    )
+    choices = options(trials, "normal")
+    for blocked in screened:
+        choices.pop(blocked["action"], None)
+    expected = evidence(context["policy"], trials, context["previous"], docs, choices)
+    expected.update(
+        preceding_windows=[summarize(s) for s in incident[-5:-1]],
+        experiments=list(experiments[-2:]),
+        rejected_without_execution=list(screened),
+    )
+    require(
+        expected["preceding_windows"] == docs["preceding_windows"]
+        and expected["experiments"] == docs["experiments"],
+        "Trial history mismatch",
+    )
+    return expected
+
+
+def verify_test(test, before, after, action, diagnosis, epoch):
+    require(
+        len(after) == 2 and all(s["epoch"] == epoch for s in after), "Missing readbacks"
+    )
+    prediction = {k: action[k] for k in ("hypothesis", "metric", "direction")}
+    metric = action["metric"]
+    start = before["metrics"][metric]
+    values = [s["metrics"][metric] for s in after]
+    delta = mean(values) - start
+    actual = "increase" if delta > 0 else "decrease" if delta < 0 else "unchanged"
+    require(
+        test
+        == {
+            "epoch": epoch,
+            "claim": diagnosis[action["hypothesis"]],
+            "action": action["action"],
+            "prediction": prediction,
+            "before_seq": before["seq"],
+            "before": start,
+            "after_seq": [s["seq"] for s in after],
+            "after": values,
+            "mean_change": round(delta, 4),
+            "observed": actual,
+            "direction_matched": actual == action["direction"],
+            "misses": [s["failed"] for s in after],
+            "all_limits_met": all(not s["failed"] for s in after),
+        },
+        "Experiment differs from model prediction or measured result",
+    )
+
+
+def audit_learning(rows):
+    samples, incident, experiments, completed, screened = [], [], [], [], []
+    stable = False
+    active = None
+    prompt = None
+    diagnosis = None
+    action = None
+    cores = None
+    for row in rows:
+        kind = row["kind"]
+        if kind == "measurement":
+            s = row["sample"]
+            if s["failed"] and stable:
+                incident, experiments = [], []
+                stable = False
+            samples.append(s)
+            incident.append(s)
+        elif kind == "event":
+            e = row["event"]
+            title = e["title"]
+            d = e["detail"]
+            if title == "Linux connected":
+                cores = d["inventory"]["cores"]
+            elif title == "LLM intervention":
+                screened = []
+            elif title == "Proposal screened out":
+                screened.append({"action": d["action"], "reason": d["blocked"]})
+            elif title == "Settings applied" and e["source"] == "llm":
+                require(active is None and action and diagnosis, "Missing prediction")
+                active = (samples[-1], action, diagnosis, d["readback"]["epoch"])
+            elif title == "Verified":
+                require(active is None, "Trial accepted without evaluation")
+                stable = True
+            elif title == "Trial rejected":
+                require(active is None, "Trial rejected without evaluation")
+        elif kind == "review":
+            prompt = replay_prompt(
+                row["context"], incident, samples, experiments, cores, screened
+            )
+            diagnosis = action = None
+        elif kind == "model_input":
+            props = row["schema"]["properties"]
+            first = "binding_control" in props
+            expected = prompt if first else {**prompt, "hypotheses": diagnosis}
+            require(row["context"] == expected, "Unexpected model input")
+            if not first:
+                require(
+                    diagnosis
+                    and props["action"]["enum"] == prompt["available_actions"],
+                    "Action set restricted",
+                )
+        elif kind == "model_output":
+            if diagnosis is None:
+                diagnosis = row["result"]
+            else:
+                action = row["result"]
+        elif kind == "experiment":
+            require(active is not None, "Unmatched experiment")
+            test = row["experiment"]
+            before, choice, claims, epoch = active
+            verify_test(test, before, samples[-2:], choice, claims, epoch)
+            experiments.append(test)
+            completed.append(test)
+            active = None
+    return completed

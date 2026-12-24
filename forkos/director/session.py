@@ -96,6 +96,7 @@ class Director:
         self.history = deque(maxlen=90)
         self.events = deque(maxlen=150)
         self.memory = deque(maxlen=12)
+        self.reset_experiments()
         self.profiles = {}
         self.revision = 0
         self.mode = "normal"
@@ -157,6 +158,7 @@ class Director:
             "inventory": self.inventory,
             "owner": self.owner,
             "history": list(self.history),
+            "experiments": list(self.experiments),
             "events": list(self.events),
             "pressure_seconds": max(0, round(self.until - time.monotonic())),
             "review": self.review,
@@ -186,6 +188,7 @@ class Director:
         self.run_id = uuid.uuid4().hex
         self.events.clear()
         self.history.clear()
+        self.reset_experiments()
         self.memory.clear()
         self.profiles.clear()
         self.inventory = {}

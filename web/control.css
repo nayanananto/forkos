@@ -104,7 +104,7 @@ footer{padding:20px 3px 30px;display:block}footer span{margin:0 6px}
 #outcomeTitle{font-size:13px;color:var(--purple)}
 .accepted #outcomeTitle{color:var(--teal)}
 #outcomeMeta{font-size:11px;color:var(--sub)}
-#outcomeInfo{font-size:12px;color:#3d526b;margin-top:3px}
+#outcomeInfo{overflow-wrap:anywhere;font-size:12px;color:#3d526b;margin-top:3px}
 #outcome .line{flex-wrap:wrap;gap:2px}
 #timeline{flex:1 1 0px;min-height:375px}
 #events{flex:1 1 0px;min-height:0;scrollbar-gutter:stable}
@@ -118,4 +118,4 @@ footer{padding:20px 3px 30px;display:block}footer span{margin:0 6px}
 #bothKey[hidden]{display:none}
 #actor.parallel .switch>svg{display:none}
 #actor.parallel .switch{gap:6px}
-@media(max-width:560px){#strategy{display:grid;grid-template-columns:repeat(3,1fr);width:100%}#strategy [data-strategy=adaptive_parallel]{grid-column:span 2}#strategy button{font-size:11px;padding:0 4px}.key{gap:6px}.key span{font-size:11px}}
+@media(max-width:560px){#strategy{display:grid;grid-template-columns:repeat(3,1fr);width:100%}#strategy button{font-size:11px;padding:0 4px}.key{gap:6px}.key span{font-size:11px}}
