@@ -12,3 +12,9 @@ This is a follow-up on a known benchmark. The experimenter knows the previous ou
 - Compare to the earlier extended job descriptively only. This is a small repeat on one task family. The model is blind to the answer, but the workload is known to the experimenter. This cannot isolate the effect of the individual planner changes or demonstrate generalization to new tasks.
 
 Build with `python -m benchmarks.parallel_job --hypotheses /path/to/private-job/trial.py` from a committed revision. The benchmark uses the `hypothesis` strategy of the production Director.
+
+## Separate structured replication
+
+The free-text job at 519ff09 failed all three pairs. The first stage allowed a label to pass as a sentence. This follow-up is exploratory and keeps the first result. It fixes the response contract before dispatch. Both candidates must specify a service (or uncertainty), a distinct executable action and a direction of change for a common metric. The model chooses the metric and both candidates from the original menus. The second call chooses between the model's proposals or holds. No free-form observation can report an unobserved measurement. A malformed response counts as a failure to propose.
+
+The worker, adaptive algorithm, controls, measurements, experiment history, timing, model, streams, replication count and success rule remain unchanged. There are no workload-specific suggestions, exclusions, rankings or worked examples. No output of the earlier job is transmitted. This replication is reported separately regardless of outcome. There will be no further prompt changes or selection of runs based on performance.

@@ -20,23 +20,21 @@ def test_retry_from_evidence(tmp_path):
 
         async def complete(self, system, context, schema):
             prompts.append(context)
+            retry = bool(context["experiments"])
             if system == DIAGNOSE:
                 return {
+                    "metric": "pss_mib",
                     "service": "uncertain",
-                    "primary": "A smaller pool may lower memory.",
-                    "binding_control": "pool",
-                    "alternative": "More connections may shorten the queue.",
-                    "alternative_control": "pool",
+                    "binding_control": "pool=8" if retry else "pool=1",
+                    "direction": "decrease",
+                    "alternative_service": "uncertain",
+                    "alternative_control": "pool=4",
+                    "alternative_direction": "decrease",
                 }
             assert system == TEST
-            retry = bool(context["experiments"])
-            return {
-                "hypothesis": "alternative" if retry else "primary",
-                "metric": "pss_mib",
-                "direction": "decrease",
-                "action": "pool=4" if retry else "pool=1",
-                "observation": "Checking the next two samples.",
-            }
+            action = "pool=4" if retry else "pool=1"
+            assert action in schema["properties"]["action"]["enum"]
+            return {"action": action}
 
     @asynccontextmanager
     async def factory(_):
@@ -116,11 +114,11 @@ def test_direction_is_separate_from_goal(new_value, matched):
 def test_prompt_and_result_tampering_fails():
     import hashlib
 
-    from benchmarks.hypothesis_audit import SYSTEM, verify_test
+    from benchmarks.hypothesis_audit import STRUCTURED, verify_test
 
     assert [
         hashlib.sha256(prompt.encode()).hexdigest() for prompt in (DIAGNOSE, TEST)
-    ] == list(SYSTEM.values())
+    ] == list(STRUCTURED.values())
     prediction = {"metric": "fps", "direction": "increase", "hypothesis": "primary"}
     action = {**prediction, "action": "threads=3"}
     diag = {"primary": "Test parallelism."}

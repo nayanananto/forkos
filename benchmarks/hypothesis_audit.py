@@ -13,6 +13,10 @@ SYSTEM = {
     "diagnosis": "29e5566bea9593ee3de3fae102192f8bdfe1e4035786aacd057d8db887cde0b1",
     "ranking": "6b1a4abc9b146c4b7692c8fd4126097d5a41fb22d53ccebfe704126a6c41f2c4",
 }
+STRUCTURED = {
+    "diagnosis": "88a2ce50a23a401b8752433761e9424025524340be67b7098a4cb6f4f6748bd9",
+    "ranking": "2d6b48055d2c00a6eebe7ce52666df0527a47ad0b871fbd07570ecfd7551cba1",
+}
 REFERENCE = "3990241e89ac164684d59d502e2cfa851f236eb29b7d6c59090eb5141b3c4ff5"
 
 

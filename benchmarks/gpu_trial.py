@@ -123,7 +123,7 @@ def setup(tmp, home):
             {
                 "revision": REV,
                 "archive_sha256": ARCHIVE,
-                "strategy": "hypotheses"
+                "strategy": "structured_hypotheses"
                 if HYPOTHESES
                 else "extended_exports"
                 if EXTENDED
