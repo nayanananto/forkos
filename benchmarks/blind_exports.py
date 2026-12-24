@@ -25,6 +25,8 @@ class Observed(LocalModel):
         self.log("model_input", system=system, context=context, schema=schema)
         result = await super().complete(system, context, schema)
         self.log("model_output", result=result)
+        if os.getenv("FORKOS_CONTROLLED") == "1":
+            print("REPLY", result, flush=True)
         return result
 
 
@@ -32,7 +34,7 @@ class FixedSession(Director):
     async def tick(self, row):
         await super().tick(row)
         sample = self.history[-1]
-        if row["seq"] in (1, 5, 10, 15, 20, 26):
+        if row["seq"] in (1, 5, 10, 15, 20, 26, 30, 35, 40):
             print(
                 "SAMPLE",
                 self.strategy,
@@ -50,6 +52,8 @@ class FixedSession(Director):
 async def run(repeat):
     seed = SEEDS[repeat - 1]
     assisted = "hypothesis" if os.getenv("FORKOS_HYPOTHESES") == "1" else "escalate"
+    if os.getenv("FORKOS_CONTROLLED") == "1":
+        assisted = "controlled"
     arms = [("adaptive", seed), (assisted, seed)]
     if repeat == 2:
         arms.reverse()

@@ -30,19 +30,22 @@ def build(
     hypotheses=False,
     check_order=None,
     pointwise_prior=None,
+    controlled=False,
 ):
     hypotheses = hypotheses or check_order is not None or pointwise_prior is not None
-    extended = extended or hypotheses
+    extended = extended or hypotheses or controlled
     blind_exports = blind_exports or extended
     rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     files = FILES.copy()
+    if controlled:
+        files.append("benchmarks/measured_probe.py")
     if hypotheses and check_order is None:
         files.append("benchmarks/point_probe.py")
     if check_order is not None:
         files.extend(["benchmarks/selection_probe.py", "benchmarks/gpu_trial.py"])
     if blind_exports:
         files.append("benchmarks/blind_exports.py")
-        if extended and not hypotheses:
+        if extended and not (hypotheses or controlled):
             files.append("benchmarks/export_check.py")
     elif contention:
         files.append("benchmarks/contention.py")
@@ -68,6 +71,10 @@ def build(
         if "HYPOTHESES = False" not in script:
             raise ValueError("Commit the hypothesis harness before building")
         script = script.replace("HYPOTHESES = False", "HYPOTHESES = True", 1)
+    if controlled:
+        if "CONTROLLED = False" not in script:
+            raise ValueError("Commit the controlled harness before building")
+        script = script.replace("CONTROLLED = False", "CONTROLLED = True", 1)
     if contention or blind_exports:
         if "CONTENTION = False" not in script:
             raise ValueError("Commit the contention harness before building")
@@ -107,6 +114,7 @@ if __name__ == "__main__":
     mode.add_argument("--hypotheses", action="store_true")
     mode.add_argument("--check-order", type=Path)
     mode.add_argument("--pointwise-prior", type=Path)
+    mode.add_argument("--controlled", action="store_true")
     args = parser.parse_args()
     build(
         args.output,
@@ -116,4 +124,5 @@ if __name__ == "__main__":
         args.hypotheses,
         args.check_order,
         args.pointwise_prior,
+        args.controlled,
     )

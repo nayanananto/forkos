@@ -15,7 +15,7 @@ import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from . import hypotheses
+from . import controlled, hypotheses
 from .adaptive import adaptive_config
 from .controls import BASE, GZIP_LOADS, LOADS, SPACE, legal
 from .feedback import assess, next_config, reason
@@ -31,6 +31,7 @@ STRATEGIES = (
     "adaptive_parallel",
     "escalate",
     "hypothesis",
+    "controlled",
 )
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -176,6 +177,7 @@ class Director:
             "adaptive_parallel",
             "escalate",
             "hypothesis",
+            "controlled",
         )
 
     def start(self, strategy="hybrid"):
@@ -236,6 +238,7 @@ class Director:
             )
 
     def invalidate(self):
+        self.pair = None
         self.retire_review("A newer request superseded this review.")
         self.review = False
         self.owner = "traditional"
@@ -303,7 +306,7 @@ class Director:
         self.ready()
         if self.strategy in ("traditional", "adaptive"):
             raise ValueError("Start a hybrid or parallel session for model review.")
-        if self.review or self.pending or self.owner == "llm":
+        if self.review or self.pending or self.pair or self.owner == "llm":
             raise ValueError("A model review is already in progress.")
         if self.active == self.revision and self.attempts + self.model_trials >= 4:
             raise ValueError("Trial budget reached. Set a new priority or workload.")
@@ -322,6 +325,7 @@ class Director:
         )
 
     def reset_experiments(self):
+        self.pair = None
         self.experiments = []
         self.active_test = None
         self.incident_samples = deque(maxlen=5)
@@ -352,12 +356,15 @@ class Director:
         self.exhausted = False
         self.owner = "traditional"
 
-    async def apply(self, config, actor, why):
+    async def apply(self, config, actor, why, *, reset_trace=False):
         if not legal(config):
             raise ValueError("unrecognized command")
         before = self.cfg
         revision = self.active
-        reply = await self.call("apply_limits", config=config, load=self.mode)
+        extra = {"reset_trace": True} if reset_trace else {}
+        reply = await self.call("apply_limits", config=config, load=self.mode, **extra)
+        if reset_trace and not reply.get("trace_reset"):
+            raise RuntimeError("trial trace not reset")
         if reply["config"] != config:
             raise RuntimeError("configuration mismatch")
         self.cfg = config.copy()
@@ -427,12 +434,13 @@ class Director:
             ],
             "docs": {**self.docs, "load": self.mode, "screening": self.screening},
         }
-        if self.strategy == "hypothesis":
+        if self.strategy in ("hypothesis", "controlled"):
             context["docs"].update(
                 preceding_windows=hypotheses.recent(self.incident_samples),
                 experiments=list(self.experiments[-2:]),
             )
-        self.record("review", context=context)
+        pair = self.pair
+        self.record("measured_review" if pair else "review", context=context)
         self.request_cfg = self.cfg.copy()
         self.request_misses = set(self.trials[-1]["failed"])
         self.request_epoch = self.epoch
@@ -442,8 +450,12 @@ class Director:
                 state = await self.model.availability()
                 if not state["ready"]:
                     raise RuntimeError("Model unavailable")
-            if self.strategy == "hypothesis":
-                return await hypotheses.propose(self.model, **context)
+            if pair:
+                return await pair.judge(self.model)
+            if self.strategy in ("hypothesis", "controlled"):
+                return await hypotheses.propose(
+                    self.model, **context, nominate_only=self.strategy == "controlled"
+                )
             return await self.model.plan(**context)
 
         self.pending = asyncio.create_task(predict())
@@ -462,6 +474,7 @@ class Director:
 
     async def resolve(self):
         task, self.pending = self.pending, None
+        self.pair = None
         if self.request_rev != self.revision or self.stopping:
             return
         self.owner = "traditional"
@@ -513,6 +526,9 @@ class Director:
             )
             self.health = "checking" if self.trials[-1]["failed"] else "verifying"
             return
+        if self.strategy == "controlled" and "nominations" in result:
+            await controlled.begin(self, result)
+            return
         self.event(
             "llm",
             "Model returned",
@@ -556,6 +572,7 @@ class Director:
             if candidate is None:
                 if (
                     checks
+                    and self.strategy != "controlled"
                     and not self.screening
                     and time.monotonic() - self.review_start
                     < (300 if os.getenv("FORKOS_LONG_REVIEW") == "1" else 95)
@@ -589,7 +606,8 @@ class Director:
                 rank=checks[-1]["rank"],
             )
         self.fallback = (self.cfg, latest["loss"])
-        self.model_trials += 1
+        if self.strategy != "controlled":
+            self.model_trials += 1
         await self.apply(
             candidate,
             "llm",
@@ -625,8 +643,11 @@ class Director:
         if failed and self.health == "stable":
             self.trials = []
             self.reset_experiments()
-        if self.strategy == "hypothesis":
+        if self.strategy in ("hypothesis", "controlled"):
             self.incident_samples.append(sample)
+        if self.pair and self.pair.stage != "judging":
+            await self.pair.sample(self, sample)
+            return
         # Keep distinct experiments while sampling during slow model calls.
         if self.trials and self.trials[-1]["config"] == self.cfg:
             self.trials[-1] = trial
@@ -752,7 +773,7 @@ class Director:
                 )
                 return
         if (
-            self.strategy in ("hybrid", "escalate", "hypothesis")
+            self.strategy in ("hybrid", "escalate", "hypothesis", "controlled")
             and not self.consulted
             and self.attempts + self.model_trials < 4
         ):

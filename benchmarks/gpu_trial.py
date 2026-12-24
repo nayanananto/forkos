@@ -24,6 +24,7 @@ CONTENTION = False
 BLIND_EXPORTS = False
 EXTENDED = False
 HYPOTHESES = False
+CONTROLLED = False
 ORDER_DATA = ""
 PRIOR_INPUTS = ""
 OUT = Path("/kaggle/working")
@@ -125,7 +126,9 @@ def setup(tmp, home):
             {
                 "revision": REV,
                 "archive_sha256": ARCHIVE,
-                "strategy": "order_check"
+                "strategy": "controlled"
+                if CONTROLLED
+                else "order_check"
                 if ORDER_DATA
                 else "pointwise_forecast"
                 if HYPOTHESES
@@ -324,6 +327,8 @@ def experiment(tmp, project, py, home, models, reply):
                 finally:
                     shutil.copytree(result, OUT / "order-check")
                 return
+            if CONTROLLED:
+                env["FORKOS_CONTROLLED"] = "1"
             if HYPOTHESES:
                 env["FORKOS_HYPOTHESES"] = "1"
             if EXTENDED:
@@ -345,7 +350,12 @@ def experiment(tmp, project, py, home, models, reply):
                     env["FORKOS_MODEL_TIMINGS"] = "results/probe.ndjson"
                     run(py, "-m", "benchmarks.point_probe", timeout=950, **args)
                     check_gpu(result / "device_after_probe.json")
-                if EXTENDED and not HYPOTHESES and n == 3:
+                if CONTROLLED and n == 3:
+                    note("Replaying anonymous measurements in both orders")
+                    env["FORKOS_MODEL_TIMINGS"] = "results/probe.ndjson"
+                    run(py, "-m", "benchmarks.measured_probe", timeout=680, **args)
+                    check_gpu(result / "device_after_probe.json")
+                if EXTENDED and not (HYPOTHESES or CONTROLLED) and n == 3:
                     note("Blind sessions ended. Checking one factor without inference")
                     run(py, "-m", "benchmarks.export_check", timeout=210, **args)
             finally:

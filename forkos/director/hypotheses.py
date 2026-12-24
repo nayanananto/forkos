@@ -25,7 +25,7 @@ def recent(samples):
     return [summarize(row) for row in list(samples)[-5:-1]]
 
 
-async def propose(model, policy, trials, previous, docs):
+async def propose(model, policy, trials, previous, docs, *, nominate_only=False):
     choices = options(trials, docs["load"])
     for blocked in docs["screening"]:
         choices.pop(blocked["action"], None)
@@ -75,6 +75,16 @@ async def propose(model, policy, trials, previous, docs):
     proposals = [item[1] for item in candidates.values()]
     if proposals[0] == proposals[1]:
         raise ValueError("duplicate experiments")
+    if nominate_only:
+        if getattr(model, "reverse_candidates", False):
+            proposals.reverse()
+        return {
+            "decision": "try",
+            "config": choices["hold"],
+            "observation": "Nominations for measurement.",
+            "nominations": diagnosis,
+            "ranked": [{"action": k, "config": choices[k]} for k in proposals],
+        }
     metric = diagnosis["metric"]
     review = comparison(
         prompt, diagnosis, reverse=getattr(model, "reverse_candidates", False)
