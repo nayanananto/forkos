@@ -349,3 +349,30 @@ def test_order_probe_changes_only_two_orders():
             options[:2] = options[:2][::-1]
         assert probe == request
     assert pairs == {("a", "a"), ("a", "b"), ("b", "a"), ("b", "b")}
+
+
+def test_matched_order_counts_do_not_mix_schema_and_candidates():
+    from benchmarks.order_report import summarize
+
+    probes = [
+        {
+            "decision": 1,
+            "swap_text": x,
+            "swap_enum": y,
+            "text_first": "b" if x else "a",
+            "enum_first": "b" if y else "a",
+            "answer": {"action": "b" if x else "a"},
+        }
+        for x in (True, False)
+        for y in (False, True)
+    ]
+    live = [{"session": "s", "action": "a"}]
+    result = summarize(probes, live)
+    assert (
+        result["live_matches"] == 1
+        and result["candidate_first"] == 4
+        and result["enum_first"] == 2
+    )
+    assert result["flips"] == {"candidates_only": 1, "enum_only": 0, "both": 1}
+    with pytest.raises(ValueError):
+        summarize(probes[:-1], live)

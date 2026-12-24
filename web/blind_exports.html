@@ -18,6 +18,12 @@ button{padding:8px 12px;border-radius:7px;border:1px solid var(--rule);font:600 
 #trials{display:grid;gap:12px;overflow-wrap:anywhere}
 .candidate{border:1px solid var(--rule);border-radius:8px;padding:10px 13px;background:white;margin:8px 0;color:var(--sub);font-size:14px}
 .candidate b{color:var(--ink)}.candidate.picked{border-color:#7193ed;background:#f0f5ff}.candidate.picked b{color:#2346a9}
+#orders table{width:100%;border-collapse:collapse;font-size:14px;margin:14px 0}
+#orders th,#orders td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--rule);white-space:nowrap}
+#orders th{color:var(--sub);font-size:12px;background:#f6f8fc}
+#orders .flipped{background:#fff5e8;color:#91431d;font-weight:650}
+#orders .scroll{overflow:auto}
+#orderIntro{margin-top:9px;padding-left:12px;border-left:3px solid var(--purple)}
 #trials article{margin-top:15px;background:#f7f9fd;border-left:3px solid var(--purple);padding:13px 16px;border-radius:0 7px 7px 0}
 #trials strong{color:var(--model)}#trials p{margin:5px 0}
 #trials button{margin-top:5px;font-size:12px}
@@ -31,6 +37,7 @@ summary{cursor:pointer;color:var(--blue);font-weight:600}details{margin-top:14px
 <main>
 <h1 id="headline"></h1>
 <p>PostgreSQL now serves 40,000-row reports through an HTTP API while FFmpeg encodes video. After two unsuccessful corrections, one controller can ask Qwen for help. The model gets live measurements and a reference for the controls.</p>
+<p id="orderIntro" hidden></p>
 <section>
 <div class="row"><h2>Workload memory over time</h2><div id="tabs" class="tabs" role="group" aria-label="Select trial"></div></div>
 <div class="legend" id="legend"></div>
@@ -40,6 +47,13 @@ summary{cursor:pointer;color:var(--blue);font-weight:600}details{margin-top:14px
 <p><small>Each point is a complete sample. Elapsed time includes service startup. The dashed line marks the 310 MiB limit. The service targets are at least 28 FPS, API p95 up to 125 ms, CPU up to 85% and zero errors.</small></p>
 </section>
 <section><h2 id="decision"></h2><p id="sub"></p><div id="trials"></div><ol id="trace"></ol><details id="transcript"><summary>Inspect the exact model inputs and structured outputs</summary><pre></pre></details></section>
+<section id="orders" hidden>
+<h2>What happens when the same options change places?</h2>
+<p>Each decision was replayed four times using the same Qwen model, readings and instructions. Only the order of the two proposals or the order of allowed answers in the JSON schema changed. No settings were applied during these checks.</p>
+<div class="scroll"><table><thead><tr><th>Live trial</th><th>Original order</th><th>Swap proposals</th><th>Swap schema</th><th>Swap both</th></tr></thead><tbody id="orderRows"></tbody></table></div>
+<p id="flips"></p>
+<small>Shaded cells show a different action from the replay in original order. These checks do not count as recoveries.</small>
+</section>
 <section id="after" hidden><h2>Separate check after all model trials</h2><p>A fresh service ran the same report stream. The experimenter changed only the cache capacity, then restored it. Qwen had no access to this test.</p><div id="check"></div><small>Figures are medians of the final five samples per stage. Latency is API p95.</small></section>
 <small>Three matched pairs and one healthy control on a single Kaggle VM. A rescue requires failure of the paired baseline, two unsuccessful feedback changes, and a verified model change sustained through the final five windows. CPU and memory exclude inference and the supervisor.</small>
 </main>
@@ -48,6 +62,26 @@ const [data,prompts]=/*DATA*/;
 const $=id=>document.getElementById(id), names=['Adaptive','Adaptive + Qwen'],colors=['#b4521d','#08766d'];
 let which=0,arms=[];
 $('scrub').max=data.windows;$('scrub').value=data.windows;
+if(data.order_check){
+ const report=data.order_check, n=report.rows.length;
+ $('orders').hidden=false;
+ const decisions=data.pairs.flatMap(p=>p.escalate.decisions);
+ const intro=$('orderIntro');intro.hidden=false;
+ intro.textContent='In '+decisions.filter(d=>d.position===1).length+' of '+decisions.length+' live decisions, Qwen picked the first proposal shown. Swapping only the proposals changed '+report.flips.candidates_only+' of '+n+' choices in a separate check. ';
+ const anchor=document.createElement('a');anchor.href='#orders';anchor.textContent='Inspect the order check';intro.append(anchor);
+ const seen={};
+ for(const r of report.rows){
+   const row=document.createElement('tr');
+   const trial=r.session.split('-')[0];seen[trial]=(seen[trial]||0)+1;
+   for (const value of [trial+' / '+(seen[trial]===1?'Initial':'Retry'),r.unchanged,r.candidates_only,r.enum_only,r.both]){
+     const cell=document.createElement('td');cell.textContent=value;
+     if(row.children.length>1 && value!==r.unchanged)cell.className='flipped';
+     row.append(cell);
+   }
+   $('orderRows').append(row);
+ }
+ $('flips').textContent='Original order reproduced '+report.live_matches+' of '+n+' live choices. Across all '+report.total+' replays, Qwen chose the first proposal '+report.candidate_first+' times and the first schema option '+report.enum_first+' times.';
+}
 if(data.post_test){
  $('after').hidden=false;
  for(const r of data.post_test.stages){

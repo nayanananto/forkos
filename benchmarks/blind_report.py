@@ -576,8 +576,16 @@ def analyze(root):
     )
 
 
-def export(root, dest):
+def export(root, dest, order_check=None):
     result, prompts, calls = analyze(root)
+    if order_check:
+        from .order_report import audit
+
+        require(
+            result["manifest"]["strategy"] == "independent_selection",
+            "Expected selection decisions",
+        )
+        result["order_check"] = audit(order_check, prompts)
     dest.mkdir(parents=True, exist_ok=True)
     for name, obj in (("summary", result), ("prompts", prompts)):
         (dest / (name + ".json")).write_text(
@@ -604,8 +612,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--order-check", type=Path)
     args = parser.parse_args()
-    result = export(args.source, args.destination)
+    result = export(args.source, args.destination, args.order_check)
     print(
         {
             k: v
