@@ -24,7 +24,7 @@
 <main class="wrap">
 <div class="heading"><h1>Live priorities</h1><span class="state" id="health" role="status">Offline</span><span id="time"></span></div>
 <div class="modebar">
-<div id="strategy" role="group" aria-label="Tuning strategy for next session"><button data-strategy="hybrid" aria-pressed="true">Hybrid</button><button data-strategy="parallel" aria-pressed="false" title="Keep feedback running during model review">Parallel</button><button data-strategy="traditional" aria-pressed="false">Traditional only</button></div>
+<div id="strategy" role="group" aria-label="Tuning strategy for next session"><button data-strategy="hybrid" aria-pressed="true">Hybrid</button><button data-strategy="parallel" aria-pressed="false" title="Keep feedback running during model review">Parallel</button><button data-strategy="traditional" aria-pressed="false">Traditional only</button><button data-strategy="adaptive" aria-pressed="false" title="Choose a feasible input cap and estimate resource needs">Adaptive</button><button data-strategy="adaptive_parallel" aria-pressed="false" title="Run adaptive feedback alongside a model review">Adaptive + LLM</button></div>
 <span id="readiness" aria-live="polite">Checking local model…</span>
 <a href="/control/recorded" id="demoLink" class="secondary" target="_blank" rel="noopener">Recorded demo <svg><use href="#arrow"/></svg></a>
 </div>
@@ -49,7 +49,7 @@
 </section>
 <section class="workload">
 <div class="line"><h2>Linux workloads</h2><span id="expiry"></span></div>
-<div class="loads" role="group" aria-label="Select workload"><button data-mode="normal">Normal</button><button data-mode="traffic">API surge</button><button data-mode="cpu">CPU pressure</button><button data-mode="combined">Combined</button><button data-mode="compression">Add gzip</button></div>
+<div class="loads" role="group" aria-label="Select workload"><button data-mode="normal">Normal</button><button data-mode="traffic">API surge</button><button data-mode="cpu">CPU pressure</button><button data-mode="combined">Combined</button><button data-mode="compression">Add gzip</button><button data-mode="pipeline" title="Increase traffic, rotate API keys and run gzip with a CPU job">Pipeline</button></div>
 <div id="services"></div>
 <p id="scope">Only the private demo services are managed. Pressure tests reset after 90 seconds.</p>
 </section>

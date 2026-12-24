@@ -72,7 +72,8 @@ function plot(s){
     ["PostgreSQL",c?fmt(m.queries)+" queries · "+fmt(m.sql_ms)+" ms p95 · pool "+c.pool:"Private database"],
     ["Web API",c?fmt(m.requests)+" requests · "+fmt(m.hits)+" cache hits · "+c.cache+" slots":"HTTP request handler"]
   ];
-  if(s.load==="compression")list.push(["gzip",c?"Level "+c.compression+" · "+m.by_cpu.extra+"% CPU":"Attaching…"]);
+  if(s.load==="pipeline")list.push(["Pipeline",c?"API surge · gzip "+c.compression+" + CPU job · "+m.by_cpu.extra+"% CPU":"Attaching…"]);
+  else if(s.load==="compression")list.push(["gzip",c?"Level "+c.compression+" · "+m.by_cpu.extra+"% CPU":"Attaching…"]);
   else if(["combined","cpu"].includes(s.load))list.push(["CPU load",c?m.by_cpu.extra+"% CPU":"Starting…"]);
   el("services").replaceChildren(...list.map(([title,data])=>{
     const row=node("div","service");row.append(node("strong","",title),node("span","",data));return row;
@@ -132,12 +133,13 @@ function timeline(s){
 }
 // The controller timeline shows who was deciding, separately from verified changes.
 let selectedMode="hybrid",probe=null;
+const feedbackOnly=mode=>["traditional","adaptive"].includes(mode);
 function availability() {
   const selected=state && ["running","starting","stopping"].includes(state.stage)?state.strategy:selectedMode;
   const label=el("readiness");
   if(!label||document.body.classList.contains("archive"))return;
   label.className="";
-  if(selected==="traditional"){
+  if(feedbackOnly(selected)){
     label.textContent="Numerical tuning only. Ambiguous requests may still use Ollama.";
   }else if(!probe){
     label.textContent="Checking local model…";
@@ -159,11 +161,12 @@ function sessionControls(s) {
   const locked=["starting","running","stopping"].includes(s.stage);
   if(locked)selectedMode=s.strategy||"hybrid";
   for(const b of document.querySelectorAll("#strategy button")){
+    b.hidden=!(s.strategies||["hybrid","parallel","traditional"]).includes(b.dataset.strategy);
     b.disabled=locked||busy;
     b.setAttribute("aria-pressed",String(b.dataset.strategy===selectedMode));
   }
-  el("review").hidden=selectedMode==="traditional";
-  el("model").hidden=selectedMode==="traditional";
+  el("review").hidden=feedbackOnly(selectedMode);
+  el("model").hidden=feedbackOnly(selectedMode);
   availability();
 }
 function outcome(s){
@@ -226,9 +229,10 @@ function render(s){
   el("focus").querySelector("strong").textContent=priorities[s.priority.priority];
   el("send").disabled=!ready;el("instruction").disabled=!ready;
   for(const b of document.querySelectorAll("#examples button"))b.disabled=!ready;
-  el("review").disabled=!ready||handoff||concurrent||s.review||s.strategy==="traditional";
+  el("review").disabled=!ready||handoff||concurrent||s.review||feedbackOnly(s.strategy);
   for(const b of document.querySelectorAll("[data-mode]")){
-    b.disabled=!ready||(b.dataset.mode==="compression"&&!s.inventory.gzip);
+    b.hidden=!(s.workloads||["normal","traffic","combined","cpu","compression"]).includes(b.dataset.mode);
+    b.disabled=!ready||(["pipeline","compression"].includes(b.dataset.mode)&&!s.inventory.gzip);
     b.setAttribute("aria-pressed",String(b.dataset.mode===s.load));
   }
   text("expiry",running&&s.pressure_seconds?"Reset in "+s.pressure_seconds+"s":"");
@@ -248,6 +252,9 @@ function render(s){
     verifying:"Measuring the effect of the latest settings before accepting them."
   };
   if(status==="offline"&&selectedMode==="parallel")hint.offline="After two misses, feedback keeps tuning while the LLM reviews the same workload.";
+  if(status==="offline"&&selectedMode==="adaptive")hint.offline="Feedback chooses a feasible input cap and adjusts threads and database concurrency from measurements.";
+  if(status==="offline"&&selectedMode==="adaptive_parallel")hint.offline="Adaptive feedback keeps tuning while the LLM reviews measurements after two misses.";
+  if(status==="limited"&&feedbackOnly(selectedMode))hint.limited="Targets remain unmet. Adjust a limit or the workload.";
   text("why",concurrent?"Traditional feedback is still active. The model is reviewing the measurements.":s.review?"Review queued for the next complete sample.":handoff&&status!=="reviewing"?"Testing the LLM proposal. Two misses trigger an automatic rollback.":hint[status]||"Waiting for the first complete sample.");
   outcome(s);plot(s);timeline(s);
 }

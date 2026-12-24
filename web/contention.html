@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ForkOS · Linux workload comparison</title>
+<style>
+:root{--ink:#112842;--sub:#4e647b;--blue:#214dc6;--teal:#08766e;--line:#d7e0ea;--bg:#f3f7fc;--purple:#653cc0;--rust:#a4441e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font:15px/1.46 "Segoe UI",Arial,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+header{background:white;border-bottom:1px solid var(--line)}
+header div,main{max-width:1060px;width:94%;margin:auto}
+header div,.head,.legend,.groups,.group,.track,summary,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header div{min-height:63px;font-weight:700;font-size:21px;letter-spacing:-.8px;gap:10px}
+header span{margin-left:auto;font-size:13px;font-weight:500;letter-spacing:0;color:var(--sub)}
+main{padding:28px 0}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(25px,4.8vw,38px);letter-spacing:-1px;line-height:1.2}
+h2{font-size:19px;letter-spacing:-.35px}
+h3{font-size:15px}
+p,small,.legend{color:var(--sub)}
+p{margin-top:6px}
+section{margin:20px 0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px 26px}
+.head{justify-content:space-between}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;text-align:right;margin:12px 0}
+th,td{border-bottom:1px solid var(--line);padding:11px 8px;white-space:nowrap;font-size:14px}
+th{font-size:12px;color:var(--sub);font-weight:600}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+td:first-child{font-weight:600}
+td:last-child,th:last-child{padding-right:0}
+.bar{display:inline-block;vertical-align:middle;height:9px;background:#e9eff8;width:clamp(80px,14vw,185px);border-radius:10px;margin-right:12px}
+.bar i{display:block;height:100%;border-radius:10px;background:var(--blue)}
+.time{display:inline-block;min-width:56px;text-align:right;font-weight:650}
+.group{gap:5px}
+.groups{justify-content:space-between;margin:18px 0 12px}
+button{font:600 13px "Segoe UI",Arial,sans-serif;color:var(--ink);padding:8px 12px;background:white;border:1px solid var(--line);border-radius:7px;cursor:pointer}
+.group button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:white}
+button:hover{border-color:var(--blue)}
+button:focus-visible{outline:3px solid #87adff;outline-offset:3px}
+.legend{font-size:12px;gap:18px;margin:17px 0}
+.legend i{display:inline-block;width:11px;height:11px;background:var(--teal);border-radius:3px;margin-right:5px;vertical-align:middle}
+.legend .bad{background:#fcdcc6}.legend .model{background:var(--purple);height:4px}
+.track{display:grid;grid-template-columns:168px minmax(0,1fr) 87px;gap:12px;margin:11px 0}
+.steps{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
+.steps button{position:relative;border-radius:5px;font:600 13px Consolas,monospace;height:39px;background:var(--teal);color:white;border:0;padding:0}
+.steps .miss{background:#ffebda;color:#933a14}
+.steps button[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:1px}
+.steps .review:before{content:"";position:absolute;top:-4px;height:3px;background:var(--purple);left:0;right:0;border-radius:3px}
+.track strong{font-size:14px}.track strong:last-child{text-align:right}
+#sample{padding:13px 17px 1px;margin-top:19px;background:var(--bg);border-radius:10px}
+#sample table{margin:5px 0 10px}
+#sample td,#sample th{padding-top:7px;padding-bottom:7px;border:0}
+#sample .fail{color:var(--rust);font-weight:650;text-decoration:underline}
+#sample .llm{color:var(--purple);font-weight:650}
+#sample .note{font-size:13px;color:var(--sub)}
+#limits{font-weight:600;font-size:14px;color:var(--ink)}
+details{margin:10px 0;font-size:14px;color:var(--sub)}
+summary{font-weight:600;color:var(--blue);cursor:pointer}
+summary:before{content:"+"}details[open] summary:before{content:"−"}
+@media(max-width:790px){.track{grid-template-columns:1fr auto;gap:6px;margin:13px 0}.steps{grid-column:1/3;grid-row:2}.track strong:last-child{grid-area:1/2}.bar{display:none}section{padding:16px}header span{font-size:11px}.group button{padding:7px 9px}td,th{padding:9px 6px;font-size:12px}body{font-size:14px}}
+@media(max-width:480px){section{padding:13px 10px}.group{gap:4px}.group button{font-size:12px;padding:7px}.steps button{font-size:11px;height:32px}.steps{gap:3px}.legend{gap:10px}#sample{padding:10px 9px 2px}header span{max-width:150px;text-align:right}main{padding-top:17px}.groups{gap:9px}.track strong{font-size:13px}}
+@media(max-width:620px){
+ .scroll table,tbody{display:block;width:100%}
+ .scroll thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+ .scroll tr{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
+ .scroll td,#sample .scroll td{padding:0;border:0;text-align:left;font-size:13px;min-width:0;white-space:normal}
+ .scroll td:first-child{grid-column:span 2;font-size:14px}
+ .scroll td:not(:first-child):before{content:attr(data-heading);display:block;font-size:11px;color:var(--sub);font-weight:400}
+ .time{text-align:left}
+}
+</style>
+</head>
+<body>
+<header><div><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" fill="#224ec5" rx="8"/><path fill="none" stroke="#fff" stroke-width="2" d="M10 8v5l6 4v7m6-16v5l-6 4"/><g stroke="white" stroke-width="2" fill="#224ec5"><circle cx="10" cy="8" r="2.5"/><circle cx="22" cy="8" r="2.5"/><circle cx="16" cy="24" r="2.5"/></g></svg>ForkOS<span>Kaggle Linux &nbsp; / &nbsp; Qwen3 14B &nbsp; / &nbsp; Tesla T4</span></div></header>
+<main>
+<h1>How fast did each controller settle?</h1>
+<p>FFmpeg, PostgreSQL and a web API shared one machine. Each controller faced the same changes in traffic and CPU demand.</p>
+<section>
+<div class="head"><h2>Three pressure tests</h2><small>9 episodes per controller · Lower time is better</small></div>
+<div class="scroll"><table><thead><tr><th>Controller</th><th>Mean time</th><th>Settled</th><th>Passing windows</th><th>LLM changes</th><th>Request errors</th></tr></thead><tbody id="scores"></tbody></table></div>
+<small>Each trial needed three passing windows at the end. We timed the second pass in the final streak. Unsettled trials count as 30 seconds. Request errors include transitions. The reference run is separate.</small>
+</section>
+<section>
+<div class="head"><h2>Measurements by window</h2><small>12 windows per phase · About 2 seconds each</small></div>
+<div class="groups"><div class="group" id="modes" role="group" aria-label="Workload"></div><div class="group" id="rounds" role="group" aria-label="Round"></div></div>
+<p id="scenario"></p>
+<p id="limits"></p>
+<div class="legend"><span><i></i>All goals met</span><span><i class="bad"></i>Missed a goal</span><span><i class="model"></i>LLM review</span></div>
+<div id="tracks"></div>
+<small>Numbers show measured FPS rounded to the nearest frame. Select a window to compare all limits at that step. The right column shows time to settle.</small>
+<div id="sample"><div class="head"><h3 id="window"></h3><span class="note">Underlined values missed their targets.</span></div>
+<div class="scroll"><table><thead><tr><th>Controller</th><th>Elapsed</th><th>Input cap</th><th>FPS</th><th>API p95</th><th>CPU</th><th>PSS</th><th>Errors</th><th>Settings by</th></tr></thead><tbody id="details"></tbody></table></div></div>
+</section>
+<details><summary>Controller and timing details</summary>
+<p>Adaptive uses measured CPU demand and the target FPS to choose a feasible input cap, encoder settings and database concurrency. Parallel runs the previous stepwise feedback algorithm alongside Qwen. Adaptive + LLM runs the new algorithm alongside the same model. Feedback continues during inference. The supervisor checks proposals against fresh observations before it applies them.</p>
+<p>The window numbers align independent sessions. The settings column identifies who selected the active configuration. A review can end without a model change. Model loading took <span id="cold"></span> before the timed sessions. Workload CPU and PSS exclude the supervisor and model. We rotated the order of controllers across three rounds on one VM.</p></details>
+</main>
+<script>
+const report=/*RESULTS*/;
+const $=id=>document.getElementById(id);
+const arms=['adaptive','parallel','adaptive_parallel'], names=['Adaptive','Parallel','Adaptive + LLM'];
+const loads=['pipeline','traffic','cpu','normal'];
+const desc=['A 110 request/s surge with 128 recurring keys, gzip compression and a CPU job.','A 110 request/s surge with 36 recurring keys and a tighter CPU budget.','Two CPU jobs run alongside the services at 18 requests/s.','Original 140 FPS request with 18 requests/s and no extra load.'];
+const seconds=t=>t==null?'Unsettled':t.toFixed(2)+' s';
+let phase=0,round=1,slot=3,rows;
+$('scores').innerHTML=arms.map((a,i)=>{
+ const r=report.primary[a];
+ return '<tr><td>'+names[i]+'</td><td><span class="bar"><i style="width:'+r.mean_score_s/30*100+'%"></i></span><span class="time">'+seconds(r.mean_score_s)+'</span></td><td>'+r.settled+' / 9</td><td>'+r.passing_windows+' / 108</td><td>'+r.trials+'</td><td>'+r.error_total.toLocaleString()+' / '+r.sent_total.toLocaleString()+'</td></tr>';
+}).join('');
+$('cold').textContent=seconds(report.activation_s);
+function group(host,labels,assign){
+ labels.forEach((label,i)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>{assign(i);show()};$(host).append(b)})
+}
+function mark(host,idx){[...$(host).children].forEach((b,i)=>b.setAttribute('aria-pressed',i===idx))}
+function headings(id){
+ const titles=[...$(id).closest("table").querySelectorAll("th")];
+ for(const row of $(id).children) [...row.children].forEach((cell,j)=>cell.dataset.heading=titles[j].textContent);
+}
+headings("scores");
+function select(w){
+ slot=w;
+ [...$('tracks').querySelectorAll('.steps')].forEach(row=>[...row.children].forEach((b,j)=>b.setAttribute('aria-pressed',j===w)));
+ $('window').textContent='Window '+(w+1)+' of 12';
+ $('details').innerHTML=rows.map((r,i)=>{
+   const s=r.samples[w];
+   const cell=(k,t)=>'<td class="'+(s.failed.includes(k)?'fail':'')+'">'+t+'</td>';
+   return '<tr><td>'+names[i]+'</td><td>'+seconds(s.t)+'</td><td>'+s.cap+'</td>'+cell('min_fps',s.fps.toFixed(1))+cell('max_p95_ms',s.p95_ms+' ms')+cell('max_cpu_pct',s.cpu_pct+'%')+cell('max_pss_mib',s.pss_mib+' MiB')+cell('max_errors',s.errors)+'<td class="'+s.actor+'">'+(s.actor==='llm'?'Qwen':'Feedback')+'</td></tr>';
+ }).join('');
+ headings('details');
+}
+function show(){
+ mark('modes',phase);mark('rounds',round-1);
+ const key=loads[phase];
+ rows=arms.map(a=>report.records.find(r=>r.load===key&&r.round===round&&r.arm===a));
+ const [,,fps,lat,cpu,mem]=report.targets.find(t=>t[0]===key);
+ $('scenario').textContent=desc[phase];
+ $('limits').textContent='FPS ≥ '+fps+'   ·   API p95 ≤ '+lat+' ms   ·   CPU ≤ '+cpu+'%   ·   PSS ≤ '+mem+' MiB   ·   0 errors';
+ $('tracks').innerHTML=rows.map((r,i)=>'<div class="track"><strong>'+names[i]+'</strong><div class="steps">'+r.samples.map((s,j)=>'<button aria-label="'+names[i]+' window '+(j+1)+', '+s.fps+' FPS, '+(s.failed.length?'miss':'pass')+'" class="'+(s.failed.length?'miss ':'')+(s.review?'review':'')+'">'+Math.round(s.fps)+'</button>').join('')+'</div><strong>'+seconds(r.settled_s)+'</strong></div>').join('');
+ [...$('tracks').querySelectorAll('button')].forEach((b,j)=>b.onclick=()=>select(j%12));
+ select(slot);
+}
+group('modes',['Pipeline','API surge','CPU pressure','Reference'],i=>phase=i);
+group('rounds',['Round 1','Round 2','Round 3'],i=>round=i+1);
+show()
+</script></body></html>

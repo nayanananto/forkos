@@ -90,11 +90,11 @@ footer{padding:20px 3px 30px;display:block}footer span{margin:0 6px}
 @media(max-width:560px){.wrap{width:94%}.crumb,#examples span,#downloadLog span,#time{display:none}.logo{margin-right:auto;font-size:19px}.logo svg{width:28px;height:28px}h1{font-size:24px}section{padding:15px}.line{flex-wrap:wrap;gap:6px}h2,label{font-size:16px}#focus{font-size:0}#focus strong{font-size:12px;margin:0}.mast{gap:7px}.mast button{padding:0 10px}#downloadLog{padding:0 9px}#send{padding:0 13px}#send svg{display:none}input{padding:0 10px;font-size:16px}.key{gap:10px;font-size:11px}#examples button{padding:0 7px}.switch div{font-size:12px}#measure{font-size:11px}#instruction::placeholder{font-size:13px}}
 
 .modebar{display:flex;align-items:center;gap:16px;margin:-2px 0 18px;flex-wrap:wrap}
-#strategy{display:inline-flex;border-radius:10px;background:#e3eaf3;padding:3px;flex-shrink:0}
+#strategy{display:inline-flex;max-width:100%;flex-wrap:wrap;border-radius:10px;background:#e3eaf3;padding:3px;flex-shrink:0}
 #strategy button{height:31px;color:#475f79;border:0;background:none;font-size:12px}
 #strategy button:disabled{opacity:1}
 #strategy [aria-pressed=true]{color:var(--blue);background:white;box-shadow:0 1px 3px #15294124}
-#readiness{display:block;color:#526883;font-size:12px;flex:1;line-height:1.4}
+#readiness{display:block;min-width:min(235px,100%);color:#526883;font-size:12px;flex:1;line-height:1.4}
 #readiness::before{content:"";width:7px;height:7px;display:inline-block;border-radius:50%;background:#97adbf;margin-right:7px;vertical-align:1px}
 #readiness.ready::before{background:var(--teal)}#readiness.waiting::before{background:#c67b2c}
 #demoLink{margin-left:auto;font-size:12px}
@@ -118,4 +118,4 @@ footer{padding:20px 3px 30px;display:block}footer span{margin:0 6px}
 #bothKey[hidden]{display:none}
 #actor.parallel .switch>svg{display:none}
 #actor.parallel .switch{gap:6px}
-@media(max-width:560px){#strategy{max-width:100%;flex-wrap:wrap}.key{gap:6px}.key span{font-size:11px}}
+@media(max-width:560px){#strategy{display:grid;grid-template-columns:repeat(3,1fr);width:100%}#strategy [data-strategy=adaptive_parallel]{grid-column:span 2}#strategy button{font-size:11px;padding:0 4px}.key{gap:6px}.key span{font-size:11px}}

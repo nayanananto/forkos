@@ -1,0 +1,37 @@
+round,arm,load,first_s,settled_s,score_s,success,settled_window,tail,passing,overlap,reviews,cancelled,replies,trials,rollbacks,verified_by_llm,final_actor,updates,caps,requests,errors,queries,sent_total,error_total
+1,adaptive,normal,8.477,8.477,8.477,True,4,10,10,0,0,0,0,0,0,False,traditional,1,"[35, 180]",437,0,218,446,0
+1,adaptive,pipeline,11.0067,11.0067,11.0067,True,5,9,9,0,0,0,0,0,0,False,traditional,1,"[55, 120]",2668,7,843,2773,13
+1,adaptive,traffic,8.5649,8.5649,8.5649,True,4,10,10,0,0,0,0,0,0,False,traditional,1,"[120, 85]",2676,0,333,2741,0
+1,adaptive,cpu,8.9407,8.9407,8.9407,True,4,10,10,0,0,0,0,0,0,False,traditional,1,"[120, 55]",443,0,226,481,0
+1,parallel,normal,21.4444,21.4444,21.4444,True,10,4,4,8,1,1,0,0,0,False,traditional,4,"[35, 55, 85, 120, 180]",439,0,216,460,0
+1,parallel,pipeline,22.5495,22.5495,22.5495,True,10,4,5,8,1,1,0,0,0,False,traditional,3,"[55, 85, 120, 180]",2682,92,808,2916,116
+1,parallel,traffic,8.7613,8.7613,8.7613,True,4,10,10,2,1,1,0,0,0,False,traditional,1,"[120, 85]",2689,0,338,2775,0
+1,parallel,cpu,13.7561,13.7561,13.7561,True,6,8,8,4,1,1,0,0,0,False,traditional,2,"[120, 85, 55]",441,0,221,496,0
+1,adaptive_parallel,normal,8.5595,8.5595,8.5595,True,4,10,10,2,1,1,0,0,0,False,traditional,1,"[35, 180]",441,0,218,450,0
+1,adaptive_parallel,pipeline,11.5361,11.5361,11.5361,True,5,9,9,3,1,1,0,0,0,False,traditional,1,"[55, 120]",2667,58,778,2835,80
+1,adaptive_parallel,traffic,8.7201,8.7201,8.7201,True,4,10,10,2,1,0,1,0,0,False,traditional,1,"[120, 85]",2680,0,336,2760,0
+1,adaptive_parallel,cpu,9.1085,9.1085,9.1085,True,4,10,10,2,1,0,1,0,0,False,traditional,1,"[120, 55]",444,0,224,486,0
+2,parallel,normal,17.0968,17.0968,17.0968,True,8,6,6,4,1,0,1,1,0,True,llm,3,"[35, 55, 85, 180]",439,0,218,455,0
+2,parallel,pipeline,17.8327,17.8327,17.8327,True,8,6,6,2,1,0,1,0,0,False,traditional,3,"[55, 85, 85, 120]",2677,0,875,2842,0
+2,parallel,traffic,8.6671,8.6671,8.6671,True,4,10,10,2,1,0,1,0,0,False,traditional,1,"[120, 85]",2681,0,339,2755,0
+2,parallel,cpu,13.4292,13.4292,13.4292,True,6,8,8,2,1,0,1,0,0,False,traditional,2,"[120, 85, 85]",446,0,226,490,0
+2,adaptive_parallel,normal,8.5451,8.5451,8.5451,True,4,10,10,2,1,1,0,0,0,False,traditional,1,"[35, 180]",439,0,221,448,0
+2,adaptive_parallel,pipeline,11.4774,11.4774,11.4774,True,5,9,9,2,1,0,1,0,0,False,traditional,1,"[55, 120]",2677,4,849,2827,17
+2,adaptive_parallel,traffic,8.678,8.678,8.678,True,4,10,10,2,1,0,1,0,0,False,traditional,1,"[120, 85]",2683,0,339,2755,0
+2,adaptive_parallel,cpu,9.4583,9.4583,9.4583,True,4,10,10,2,1,0,1,0,0,False,traditional,1,"[120, 55]",445,0,228,492,0
+2,adaptive,normal,8.4989,8.4989,8.4989,True,4,10,10,0,0,0,0,0,0,False,traditional,1,"[35, 180]",438,0,218,447,0
+2,adaptive,pipeline,10.9026,10.9026,10.9026,True,5,9,9,0,0,0,0,0,0,False,traditional,1,"[55, 120]",2681,0,842,2764,0
+2,adaptive,traffic,8.5598,8.5598,8.5598,True,4,10,10,0,0,0,0,0,0,False,traditional,1,"[120, 85]",2681,0,336,2744,0
+2,adaptive,cpu,8.795,8.795,8.795,True,4,10,10,0,0,0,0,0,0,False,traditional,1,"[120, 55]",441,0,224,480,0
+3,adaptive_parallel,normal,8.6228,8.6228,8.6228,True,4,10,10,2,1,1,0,0,0,False,traditional,1,"[35, 180]",439,0,218,450,0
+3,adaptive_parallel,pipeline,11.4659,11.4659,11.4659,True,5,9,9,2,1,0,1,0,0,False,traditional,1,"[55, 120]",2703,0,846,2829,0
+3,adaptive_parallel,traffic,8.7261,8.7261,8.7261,True,4,10,10,2,1,0,1,0,0,False,traditional,1,"[120, 85]",2685,0,334,2763,0
+3,adaptive_parallel,cpu,9.1803,9.1803,9.1803,True,4,10,10,2,1,1,0,0,0,False,traditional,1,"[120, 55]",443,0,226,487,0
+3,adaptive,normal,8.4915,8.4915,8.4915,True,4,10,10,0,0,0,0,0,0,False,traditional,1,"[35, 180]",439,0,219,447,0
+3,adaptive,pipeline,11.3008,11.3008,11.3008,True,5,9,9,0,0,0,0,0,0,False,traditional,1,"[55, 120]",2671,0,842,2809,15
+3,adaptive,traffic,8.5951,8.5951,8.5951,True,4,10,10,0,0,0,0,0,0,False,traditional,1,"[120, 85]",2683,0,337,2748,0
+3,adaptive,cpu,8.8404,8.8404,8.8404,True,4,10,10,0,0,0,0,0,0,False,traditional,1,"[120, 55]",443,0,224,481,0
+3,parallel,normal,17.0349,17.0349,17.0349,True,8,6,6,4,1,0,1,1,0,True,llm,3,"[35, 55, 85, 180]",436,0,218,454,0
+3,parallel,pipeline,13.8074,13.8074,13.8074,True,6,8,8,2,1,0,1,0,0,False,traditional,2,"[55, 85, 120]",2672,3,877,2858,26
+3,parallel,traffic,8.6274,8.6274,8.6274,True,4,10,10,2,1,0,1,0,0,False,traditional,1,"[120, 85]",2682,0,336,2752,0
+3,parallel,cpu,13.3986,13.3986,13.3986,True,6,8,8,4,1,1,1,0,0,False,traditional,2,"[120, 85, 55]",443,0,221,489,0

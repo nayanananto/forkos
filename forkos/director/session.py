@@ -22,6 +22,7 @@ from .policy import PROFILES, initial, policy, read_request
 from .review import screen
 
 LOG = logging.getLogger(__name__)
+STRATEGIES = ("hybrid", "traditional", "parallel", "adaptive", "adaptive_parallel")
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -125,6 +126,8 @@ class Director:
     def view(self):
         return {
             "strategy": self.strategy,
+            "strategies": list(STRATEGIES),
+            "workloads": list(LOADS),
             "parallel_review": self.parallel and self.pending is not None,
             "session": self.run_id,
             "stage": self.stage,
@@ -153,13 +156,7 @@ class Director:
         return self.strategy in ("adaptive", "adaptive_parallel")
 
     def start(self, strategy="hybrid"):
-        if strategy not in (
-            "hybrid",
-            "traditional",
-            "parallel",
-            "adaptive",
-            "adaptive_parallel",
-        ):
+        if strategy not in STRATEGIES:
             raise ValueError("Unknown control strategy.")
         if self.task and not self.task.done():
             raise ValueError("A session is already running.")

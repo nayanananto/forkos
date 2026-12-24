@@ -110,3 +110,39 @@ def test_fixed_exposure_and_resets(strategy, tmp_path, monkeypatch):
         assert bool(calls) == ("parallel" in strategy)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(("resident", "expected"), [(False, "2m"), (True, "30m")])
+def test_benchmark_residency_is_opt_in(monkeypatch, resident, expected):
+    import httpx
+
+    from forkos.director.model import LocalModel
+
+    monkeypatch.delenv("FORKOS_MODEL_TIMINGS", raising=False)
+    monkeypatch.delenv("FORKOS_BENCHMARK_RESIDENT", raising=False)
+    if resident:
+        monkeypatch.setenv("FORKOS_BENCHMARK_RESIDENT", "1")
+
+    async def answer(self, url, *, json):
+        assert json["keep_alive"] == expected
+        assert json["options"]["num_ctx"] == 4096
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "model": json["model"],
+                "done": True,
+                "done_reason": "stop",
+                "message": {"content": '{"binding_control":"none"}'},
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", answer)
+    model = LocalModel("qwen3:14b")
+    monkeypatch.setattr(model, "cold_minimum", lambda: 0)
+    result = asyncio.run(
+        model.complete(
+            "test", {}, {"properties": {"binding_control": {"type": "string"}}}
+        )
+    )
+    assert result == {"binding_control": "none"}
