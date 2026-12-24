@@ -33,7 +33,9 @@ def audit_prompts(
     rows, calls, hypotheses=False, structured=False, selection=False, pointwise=False
 ):
     hashes = SYSTEM
-    if pointwise:
+    if pointwise == "pointwise_forecast":
+        from .hypothesis_audit import FORECAST as hashes
+    elif pointwise:
         from .hypothesis_audit import POINTWISE as hashes
     elif selection:
         from .hypothesis_audit import SELECTION as hashes
@@ -498,12 +500,17 @@ def analyze(root):
             "structured_hypotheses",
             "independent_selection",
             "pointwise",
+            "pointwise_forecast",
         )
         and act["model"] == MODEL
         and act["digest"] == DIGEST,
         "Different experiment",
     )
-    pointwise = manifest["strategy"] == "pointwise"
+    pointwise = (
+        manifest["strategy"]
+        if manifest["strategy"] in ("pointwise", "pointwise_forecast")
+        else None
+    )
     selection = pointwise or manifest["strategy"] == "independent_selection"
     structured = selection or manifest["strategy"] == "structured_hypotheses"
     hypotheses = structured or manifest["strategy"] == "hypotheses"
@@ -607,7 +614,7 @@ def analyze(root):
 
 def export(root, dest, order_check=None, frozen_reviews=None):
     result, prompts, calls = analyze(root)
-    if result["manifest"]["strategy"] == "pointwise":
+    if result["manifest"]["strategy"] in ("pointwise", "pointwise_forecast"):
         from .point_report import audit as audit_pointwise
 
         result["pointwise"] = audit_pointwise(root, prompts, frozen_reviews)

@@ -546,3 +546,36 @@ def test_forecast_preserves_every_constraint_and_abstains_on_ties():
         decide(pair, [better, {"throughput": 10}])
     with pytest.raises(ValueError):
         decide(pair, [risky, {"throughput": 15, "delay": float("inf")}])
+
+
+def test_numeric_replay_reconstruction_rejects_forged_measurement():
+    import io
+
+    from benchmarks.point_probe import probe
+    from benchmarks.point_report import verify_replays
+    from forkos.director.forecast import decide
+
+    class Fake:
+        async def complete(self, system, context, schema):
+            assert system == EVALUATE
+            assert "candidates" not in context and "action" not in schema["properties"]
+            return {"gap": 5 if context["experiment"]["action"] == "b=1" else 10}
+
+    reqs = [
+        {
+            "metric": "gap",
+            "limits": ["gap <= 7"],
+            "current": {"measured": {"gap": 13}},
+            "experiment": {"service": "s", "action": a},
+        }
+        for a in ("a=1", "b=1")
+    ]
+    decisions = decide(reqs, [{"gap": 10}, {"gap": 5}])
+    out = io.StringIO()
+    asyncio.run(probe(Fake(), {"live": [reqs]}, out))
+    rows = list(map(json.loads, out.getvalue().splitlines()))
+    results = verify_replays([(reqs, decisions)], rows, forecast=True)
+    assert results["consistent_actions"] == 1 and results["rows"][0]["matches_live"]
+    rows[0]["assessments"]["b=1"]["forecast"]["gap"] = 19
+    with pytest.raises(ValueError, match="winner"):
+        verify_replays([(reqs, decisions)], rows, forecast=True)

@@ -271,7 +271,9 @@ def audit_learning(rows, structured=False, reverse=None, pointwise=False):
                 if pointwise:
                     from .point_report import check_request
 
-                    check_request(row, review, len(estimates))
+                    check_request(
+                        row, review, len(estimates), pointwise == "pointwise_forecast"
+                    )
                     continue
                 require(
                     row["schema"]["properties"] == review_fields(review),

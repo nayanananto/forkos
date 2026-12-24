@@ -59,7 +59,7 @@ summary{cursor:pointer;color:var(--blue);font-weight:600}details{margin-top:14px
 <h2>Does the choice survive a change of order?</h2>
 <p>Qwen evaluated one proposal per call. A and B are the original evaluation order. We repeated both evaluations in reverse, holding all measurements fixed. Each row uses four fresh model calls. These replays made no Linux changes.</p>
 <div id="checks"></div>
-<small>Each score is the estimated chance of meeting all limits minus the estimated risk of a new violation, in percentage points. Ties and nonpositive scores produce a hold. Model estimates may be wrong.</small>
+<small id="scoreRule">Each score is the estimated chance of meeting all limits minus the estimated risk of a new violation, in percentage points. Ties and nonpositive scores produce a hold. Model estimates may be wrong.</small>
 </section>
 <section id="orders" hidden>
 <h2>What happens when the same options change places?</h2>
@@ -79,24 +79,30 @@ $('scrub').max=data.windows;$('scrub').value=data.windows;
 if(data.pointwise){
  $('countercheck').hidden=false;
  const checks=data.pointwise;
+ if(data.manifest.strategy==='pointwise_forecast'){
+   $('scoreRule').textContent='Each score measures the predicted reduction in total limit violations. The distance from each missed target is divided by that target or one, whichever is larger. A higher score means a smaller predicted gap. A tie or no expected improvement gives a hold.';
+ }
  const intro=$('orderIntro');intro.hidden=false;
- intro.textContent='The order check reproduced the same choice in '+checks.live.consistent+' of '+checks.live.total+' live decision pairs. ';
+ const sets=[checks.live,checks.prior].filter(Boolean);
+ const total=k=>sets.reduce((sum,g)=>sum+g[k],0);
+ intro.textContent='Same decision in '+total('consistent')+' of '+total('total')+' pairs. Matching actions '+total('consistent_actions')+' / Matching holds '+total('consistent_holds')+'. ';
  const anchor=document.createElement('a');anchor.href='#countercheck';anchor.textContent='Compare both orders';intro.append(anchor);
  for(const group of ['live','prior']){
    const g=checks[group];if(!g)continue;
    const label=group==='live'?'Current decisions':'Earlier decision inputs';
    const title=document.createElement('h3');title.textContent=label+' / '+g.consistent+' of '+g.total+' unchanged';$('checks').append(title);
    const note=document.createElement('p');
-   note.textContent=g.consistent_actions+' matching actions, '+g.consistent_holds+' matching holds. Both scores matched in '+g.identical_scores+' of '+g.total+' pairs.';
+   note.textContent=g.consistent_actions+' matching actions, '+g.consistent_holds+' matching holds. Both scores matched in '+g.identical_scores+' of '+g.total+' pairs. All estimates matched in '+g.identical_estimates+' of '+g.total+'.';
    $('checks').append(note);
    const div=document.createElement('div');div.className='scroll';
-   div.innerHTML='<table><thead><tr><th>Case</th><th>A</th><th>B</th><th>A then B</th><th>B then A</th><th>Choice</th></tr></thead><tbody></tbody></table>';
+   div.innerHTML='<table><thead><tr><th>Case</th><th>A</th><th>B</th><th>A then B</th><th>B then A</th><th>Choice</th><th>Scores</th></tr></thead><tbody></tbody></table>';
    for(const r of g.rows){
      const tr=document.createElement('tr');
      for(const v of [r.case,r.a,r.b,r.ab,r.ba,r.same?'Same':'Changed']){
        const td=document.createElement('td');td.textContent=v;tr.append(td);
      }
      tr.lastChild.className=r.same?'good':'miss';
+     const match=document.createElement('td');match.textContent=r.same_scores?'Same':'Changed';match.className=r.same_scores?'good':'miss';tr.append(match);
      tr.title='Scores for A and B in the first pass were '+r.estimates_ab[r.a].score+' and '+r.estimates_ab[r.b].score+'. Reversed, the scores for A and B were '+r.estimates_ba[r.a].score+' and '+r.estimates_ba[r.b].score+'.';
      div.querySelector('tbody').append(tr);
    }
@@ -193,9 +199,13 @@ function showTests(messages,a){
        const title=document.createElement('b');
        title.textContent=serviceName(v.service)+' / '+name+(name===choice.action?' (selected)':'');
        const detail=document.createElement('div');
-       detail.textContent='All limits met '+v.all_pass_pct+'% / New violation '+v.new_violation_pct+'% / Confidence '+v.confidence_pct+'%';
+       if(v.forecast){
+         detail.textContent='Predicted gap across all limits '+v.before_loss+' \u2192 '+v.predicted_loss+'.';
+       }else detail.textContent='All limits met '+v.all_pass_pct+'% / New violation '+v.new_violation_pct+'% / Confidence '+v.confidence_pct+'%';
        const forecast=document.createElement('div');
-       forecast.textContent='Predicted '+metricName(diag.metric)+' after the change was '+v.expected_value+'.';
+       forecast.textContent=v.forecast?
+         'Forecast / '+Object.entries(v.forecast).map(([k,value])=>metricName(k)+' '+value).join(' \u00b7 '):
+         'Predicted '+metricName(diag.metric)+' after the change was '+v.expected_value+'.';
        line.append(score,title,detail,forecast);box.append(line);
      }
    }else if(fresh){
@@ -240,6 +250,9 @@ function showTests(messages,a){
        const result=test.all_limits_met?'Both checks passed':'Targets still missed';
        const measured=add('strong',result+' · '+metric+' went from '+test.before+' to '+test.after.join(' and ')+'.');
        if(!test.all_limits_met)measured.style.color='var(--base)';
+       if(single&&choice.assessments[choice.action].forecast){
+         add('p','The forecast was '+choice.assessments[choice.action].expected_value+' for '+metric+'.');
+       }
        add('p',(test.direction_matched?'Direction matched. ':'Direction missed. ')+'Mean change '+(test.mean_change>0?'+':'')+test.mean_change+'.');
        const row=add('div','');
        for(const win of [test.before_seq,...test.after_seq]){

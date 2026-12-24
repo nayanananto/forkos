@@ -10,6 +10,17 @@ from .live_report import require
 from .model_comparison import load, ndjson, stats
 
 
+def normalized_loss(request, measurement):
+    # Recompute from the inequalities, independently of the controller.
+    total = 0
+    for constraint in request["limits"]:
+        name, op, value = constraint.split()
+        target = float(value)
+        gap = measurement[name] - target if op == "<=" else target - measurement[name]
+        total += max(0, gap) / max(1, target)
+    return round(total, 6)
+
+
 def audit_pair(requests, estimates):
     require(len(requests) == len(estimates) == 2, "Missing evaluation")
     evaluations = {}
@@ -17,16 +28,32 @@ def audit_pair(requests, estimates):
         item = req["experiment"]
         name = item["action"]
         require(name not in evaluations and name != "hold", "Duplicate action")
-        score(estimate)
-        net = estimate["all_pass_pct"] - estimate["new_violation_pct"]
+        if "all_pass_pct" in estimate:
+            score(estimate)
+            net = estimate["all_pass_pct"] - estimate["new_violation_pct"]
+            value = estimate["expected_value"]
+            details = estimate
+        else:
+            from forkos.director.forecast import validate
+
+            validate(req, estimate)
+            before = normalized_loss(req, req["current"]["measured"])
+            predicted = normalized_loss(req, estimate)
+            net = round(before - predicted, 6)
+            value = estimate[req["metric"]]
+            details = {
+                "forecast": estimate,
+                "expected_value": value,
+                "before_loss": before,
+                "predicted_loss": predicted,
+            }
         now = req["current"]["measured"][req["metric"]]
-        value = estimate["expected_value"]
         effect = (
             "unchanged" if value == now else ("increase" if value > now else "decrease")
         )
         evaluations[name] = {
             "service": item["service"],
-            **estimate,
+            **details,
             "score": net,
             "effect": effect,
         }
@@ -49,19 +76,24 @@ def prediction(diag, review):
     )
 
 
-def check_request(row, comparison, index):
+def check_request(row, comparison, index, forecast=False):
     require(index in (0, 1), "Unexpected number of evaluations")
     expected = inputs(comparison)[index]
     require(
         row["context"] == expected and "candidates" not in expected,
         "Candidate leakage or wrong order",
     )
+    properties = fields()
+    if forecast:
+        from forkos.director.forecast import fields as forecast_fields
+
+        properties = forecast_fields(expected)
     require(
         row["schema"]
         == {
             "type": "object",
-            "properties": fields(),
-            "required": list(fields()),
+            "properties": properties,
+            "required": list(properties),
             "additionalProperties": False,
         },
         "Evaluation schema mismatch",
@@ -85,7 +117,7 @@ def completed(messages):
     return rows
 
 
-def verify_replays(requests, records):
+def verify_replays(requests, records, forecast=False):
     require(len(records) == 2 * len(requests), "Missing order probes")
     results = []
     for i, (pair, live) in enumerate(requests, 1):
@@ -106,7 +138,10 @@ def verify_replays(requests, records):
                 "Input or order mismatch",
             )
             estimates = [
-                {k: row["assessments"][name][k] for k in fields()} for name in actions
+                row["assessments"][name]["forecast"]
+                if forecast
+                else {k: row["assessments"][name][k] for k in fields()}
+                for name in actions
             ]
             replay = audit_pair(data, estimates)
             require(
@@ -176,8 +211,9 @@ def audit(root, conversations, prior):
         ),
         "Incomplete replay inference",
     )
+    forecast = load(root / "experiment.json")["strategy"] == "pointwise_forecast"
     report = {
-        key: verify_replays(items, [r for r in rows if r["source"] == key])
+        key: verify_replays(items, [r for r in rows if r["source"] == key], forecast)
         for key, items in groups.items()
     }
     report["inference"] = stats(calls)
