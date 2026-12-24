@@ -2,6 +2,7 @@
 
 from .model import object_schema
 from .review import evidence, options, summarize
+from .selection import choice, comparison, review_fields
 
 DIAGNOSE = (
     "Form two competing, measurable hypotheses for a violated metric. Use the per-service measurements "
@@ -12,9 +13,13 @@ DIAGNOSE = (
     "Treat contradicted predictions as evidence when revising the hypotheses."
 )
 TEST = (
-    "Select one of your two proposed experiments or hold. Use the goal, measured contributions, "
-    "the size and direction of the gap, the reference and results from earlier tests. "
-    "Choose the experiment most likely to meet all constraints. Use hold if neither is useful."
+    "Independently review two unranked experiments. Their order is arbitrary and their service labels "
+    "are unverified. Determine the direction required to meet the limit. Identify the service most "
+    "likely to explain the gap using its measured contribution and trend. Estimate each action's effect "
+    "on the metric afresh. Compare the plausible size and direction of the effects to the gap. "
+    "Treat previous tests as observations under changing demand. If an earlier trial failed, explore "
+    "a different mechanism unless the measurements support another test of the same control. "
+    "Choose the action most likely to meet all limits or hold if neither is useful."
 )
 
 
@@ -78,28 +83,28 @@ async def propose(model, policy, trials, previous, docs):
     if proposals[0] == proposals[1]:
         raise ValueError("duplicate experiments")
     metric = diagnosis["metric"]
-    claims = {
-        key: f"{service} / {action} would {direction} {metric}."
-        for key, (service, action, direction) in candidates.items()
-    }
-    answer = await model.complete(
-        TEST,
-        {**prompt, "hypotheses": diagnosis},
-        object_schema({"action": enum([*proposals, "hold"])}),
+    review = comparison(
+        prompt, diagnosis, reverse=getattr(model, "reverse_candidates", False)
     )
+    answer = await model.complete(TEST, review, object_schema(review_fields(review)))
+    direction = choice(review, answer)
     action = answer["action"]
-    if action == "hold":
+    if direction is None:
         return {
             "decision": "hold",
             "config": choices["hold"],
             "action": "hold",
             "ranked": [],
-            "observation": "Neither prediction selected.",
-            "hypotheses": claims,
+            "observation": "Neither experiment selected.",
+            "review": answer,
+            "diagnosis": diagnosis,
         }
-    if action not in proposals:
-        raise ValueError("unproposed experiment")
     chosen = "primary" if action == proposals[0] else "alternative"
+    claims = {}
+    for key, (label, option, _) in candidates.items():
+        first = option == review["candidates"][0]["action"]
+        effect = answer["first_effect" if first else "second_effect"]
+        claims[key] = f"{label} / {option} would {effect} {metric}."
     config = choices[action]
     return {
         "decision": "try",
@@ -107,10 +112,12 @@ async def propose(model, policy, trials, previous, docs):
         "config": config,
         "observation": claims[chosen],
         "hypotheses": claims,
+        "diagnosis": diagnosis,
+        "review": answer,
         "prediction": {
             "hypothesis": chosen,
             "metric": metric,
-            "direction": candidates[chosen][2],
+            "direction": direction,
         },
         "ranked": [{"action": action, "config": config}],
     }

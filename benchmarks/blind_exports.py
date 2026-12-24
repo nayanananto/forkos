@@ -67,6 +67,8 @@ async def run(repeat):
         os.environ["FORKOS_EXPORT_TRACE"] = str(stream)
         os.environ["FORKOS_MODEL_TIMINGS"] = str(path / "inference.ndjson")
         model = Observed(MODEL)
+        # Counterbalance presentation across pairs without disclosing trial IDs.
+        model.reverse_candidates = repeat == 2
         lab = FixedSession(model, path)
         model.log = lab.record
         print("START", repeat, label, flush=True)
