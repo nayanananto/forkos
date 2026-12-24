@@ -3,7 +3,8 @@
 from benchmarks.mixed.spec import SPACE as MIXED
 
 SPACE = {**MIXED, "pace": [20, 35, 55, 85, 120, 180], "compression": [1, 3, 6, 9]}
-LOADS = ("normal", "traffic", "cpu", "combined", "compression")
+LOADS = ("normal", "traffic", "cpu", "combined", "compression", "pipeline")
+GZIP_LOADS = ("compression", "pipeline")
 BASE = {
     "threads": 2,
     "preset": "fast",

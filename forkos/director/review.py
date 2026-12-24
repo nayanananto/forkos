@@ -1,6 +1,6 @@
 """Model-facing evidence and auditable screening of independent proposals."""
 
-from .controls import SPACE, legal
+from .controls import GZIP_LOADS, SPACE, legal
 
 LABEL = {"pace": "input_ceiling_fps"}
 LABELS = {k: LABEL.get(k, k) for k in SPACE}
@@ -10,7 +10,7 @@ def options(trials, load):
     current = trials[-1]["config"]
     choices = {"hold": current}
     for k, values in SPACE.items():
-        if k == "compression" and load != "compression":
+        if k == "compression" and load not in GZIP_LOADS:
             continue
         for v in values:
             cfg = {**current, k: v}
@@ -43,14 +43,14 @@ def evidence(policy, trials, previous, docs, choices):
 
     load = docs.get("load", "normal")
     current = trials[-1]
-    controls = [k for k in SPACE if k != "compression" or load == "compression"]
+    controls = [k for k in SPACE if k != "compression" or load in GZIP_LOADS]
     # Filter the local MCP reference by attached controls and relevant metrics.
     keys = controls + ["cores", "resolution"]
     if "max_p95_ms" in current.get("failed", []):
         keys.extend(["p95_ms", "sql_ms"])
     if "max_pss_mib" in current.get("failed", []):
         keys.append("pss_mib")
-    if load == "compression":
+    if load in GZIP_LOADS:
         keys.append("load_help")
     if "min_fps" in current.get("failed", []):
         keys.extend(["fps", "readrate_help"])
@@ -97,7 +97,7 @@ def screen(proposals, trials, policy, load, rejected=(), *, origin=None):
         base = origin if origin is not None else current
         changed = [k for k in base if cfg[k] != base[k]]
         reason = None
-        if len(changed) != 1 or ("compression" in changed and load != "compression"):
+        if len(changed) != 1 or ("compression" in changed and load not in GZIP_LOADS):
             reason = "Only one active setting can change per trial."
         else:
             key = changed[0]

@@ -2,7 +2,7 @@
 
 import re
 
-from .controls import BASE
+from .controls import BASE, GZIP_LOADS
 
 # Target rate, latency, workload CPU share, sampled proportional memory.
 PROFILES = {
@@ -151,6 +151,6 @@ def initial(p, mode):
             nice=15,
             pace=35,
         )
-    if mode == "compression" and focus != "balanced":
+    if mode in GZIP_LOADS and focus != "balanced":
         cfg["compression"] = 1
     return cfg

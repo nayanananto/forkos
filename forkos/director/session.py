@@ -15,7 +15,8 @@ import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from .controls import BASE, LOADS, SPACE, legal
+from .adaptive import adaptive_config
+from .controls import BASE, GZIP_LOADS, LOADS, SPACE, legal
 from .feedback import assess, next_config, reason
 from .policy import PROFILES, initial, policy, read_request
 from .review import screen
@@ -145,11 +146,21 @@ class Director:
 
     @property
     def parallel(self):
-        return self.strategy == "parallel"
+        return self.strategy in ("parallel", "adaptive_parallel")
+
+    @property
+    def adaptive(self):
+        return self.strategy in ("adaptive", "adaptive_parallel")
 
     def start(self, strategy="hybrid"):
-        if strategy not in ("hybrid", "traditional", "parallel"):
-            raise ValueError("Choose hybrid, traditional or parallel control.")
+        if strategy not in (
+            "hybrid",
+            "traditional",
+            "parallel",
+            "adaptive",
+            "adaptive_parallel",
+        ):
+            raise ValueError("Unknown control strategy.")
         if self.task and not self.task.done():
             raise ValueError("A session is already running.")
         self.strategy = strategy
@@ -175,6 +186,7 @@ class Director:
             "system",
             "Starting Linux services",
             "Creating a private database and starting HTTP and FFmpeg.",
+            strategy=self.strategy,
         )
         self.task = asyncio.create_task(self.run())
 
@@ -213,9 +225,7 @@ class Director:
 
     def change(self, p, mode):
         self.ready()
-        if mode not in LOADS or (
-            mode == "compression" and not self.inventory.get("gzip")
-        ):
+        if mode not in LOADS or (mode in GZIP_LOADS and not self.inventory.get("gzip")):
             raise ValueError("This load is unavailable.")
         self.revision += 1
         self.invalidate()
@@ -270,7 +280,7 @@ class Director:
 
     def ask(self):
         self.ready()
-        if self.strategy == "traditional":
+        if self.strategy in ("traditional", "adaptive"):
             raise ValueError("Start a hybrid or parallel session for model review.")
         if self.review or self.pending or self.owner == "llm":
             raise ValueError("A model review is already in progress.")
@@ -655,18 +665,33 @@ class Director:
         # All strategies have four corrective experiments, including tested model changes.
         # Impossible input ceilings retain the two-step diagnostic budget.
         budget = 2
-        if (self.consulted or self.strategy == "traditional") and self.policy["limits"][
-            "min_fps"
-        ] <= max(SPACE["pace"]):
+        if (
+            self.consulted or self.strategy in ("traditional", "adaptive")
+        ) and self.policy["limits"]["min_fps"] <= max(SPACE["pace"]):
             budget = 4 - self.model_trials
         if self.attempts < budget:
-            choice = next_config(self.trials, self.policy, self.mode, self.rejected)
+            if self.adaptive:
+                choice = adaptive_config(
+                    self.trials,
+                    self.policy,
+                    self.mode,
+                    self.rejected,
+                    self.inventory.get("cores", 1),
+                )
+            else:
+                choice = next_config(self.trials, self.policy, self.mode, self.rejected)
             if choice:
                 self.attempts += 1
                 await self.apply(
                     choice,
                     "traditional",
-                    "Feedback correction for " + reason(failed) + ".",
+                    (
+                        "Adaptive correction for "
+                        if self.adaptive
+                        else "Feedback correction for "
+                    )
+                    + reason(failed)
+                    + ".",
                 )
                 return
         if self.strategy == "hybrid" and not self.consulted:

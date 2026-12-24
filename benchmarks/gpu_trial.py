@@ -20,6 +20,7 @@ BUNDLE = ""
 OLLAMA = "48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99"
 MODEL = "qwen3:14b"
 DIGEST = "bdbd181c33f2ed1b31c972991882db3cf4d192569092138a7d29e973cd9debe8"
+CONTENTION = False
 OUT = Path("/kaggle/working")
 API = "http://127.0.0.1:11434/api/"
 
@@ -116,7 +117,11 @@ def setup(tmp, home):
         (tmp / "source.zip").write_bytes(data)
         write(
             OUT / "experiment.json",
-            {"revision": REV, "archive_sha256": ARCHIVE, "strategy": "parallel"},
+            {
+                "revision": REV,
+                "archive_sha256": ARCHIVE,
+                "strategy": "contention" if CONTENTION else "parallel",
+            },
         )
     else:
         download(
@@ -264,6 +269,13 @@ def experiment(tmp, project, py, home, models, reply):
         (result / "revision.txt").write_text(REV)
         write(result / "models.json", models)
         write(result / "warmup.json", reply)
+        if CONTENTION:
+            try:
+                run(py, "-m", "benchmarks.contention", str(n), timeout=990, **args)
+                check_gpu(result / "device_after.json")
+            finally:
+                shutil.copytree(result, OUT / f"live-{n}")
+            continue
         with (tmp / f"server-{n}.log").open("w") as log:
             server = sp.Popen(
                 [py, "-m", "forkos.director", "--model", MODEL, "--logs", "results"],
@@ -292,6 +304,8 @@ def experiment(tmp, project, py, home, models, reply):
                 shutil.copytree(result, OUT / f"live-{n}")
                 if not (result / "paired.json").exists():
                     note((tmp / f"server-{n}.log").read_text(errors="replace")[-1600:])
+    if CONTENTION:
+        return
     note("Verifying raw traces")
     run(
         py,

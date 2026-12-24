@@ -20,7 +20,7 @@ from mcp.server.fastmcp import FastMCP
 
 from benchmarks.mixed.measure import SQL, p95, snapshot
 
-from .controls import BASE, LOADS, legal
+from .controls import BASE, GZIP_LOADS, LOADS, legal
 
 now = time.monotonic
 HOME = Path.home() / ".local/share/forkos-live"
@@ -127,8 +127,9 @@ class Services:
         self.inventory.update(
             light=self.light, resolution=self.resolution, rows=self.scale * 800
         )
-        self.sent = 0
+        self.sent = self.trace_index = 0
         self.queries = 0
+        self.request_errors = 0
 
     async def start(self, db):
         self.backends = []
@@ -173,11 +174,12 @@ class Services:
             self.cache.move_to_end(key)
             return web.json_response([self.cache[key], True, 0])
         start = now()
+        epoch = self.generation
         async with self.slots:
             lo = 1 + key * self.scale
             val = await self.pool.fetchval(SQL, lo, lo + 40 * self.scale)
             self.queries += 1
-        if self.cfg["cache"]:
+        if self.cfg["cache"] and epoch == self.generation:
             self.cache[key] = val
             while len(self.cache) > self.cfg["cache"]:
                 self.cache.popitem(last=False)
@@ -194,24 +196,28 @@ class Services:
                 row = (now() - due, hit, sql, 0)
         except (TimeoutError, ClientError, ValueError, OSError):
             row = (max(4.0, now() - due), False, 0, 1)
+        self.request_errors += row[3]
         if epoch == self.generation:
             self.results.append(row)
 
     async def traffic(self):
         deadline = now()
         while True:
-            burst = self.mode in ("combined", "traffic")
+            burst = self.mode in ("combined", "traffic", "pipeline")
+            keys = 128 if self.mode == "pipeline" else 36 if burst else 192
             self.sent += 1
+            self.trace_index += 1
             key = (
-                self.rng.randrange(36 if burst else 192)
-                if self.sent % 9
-                else 450 + self.sent % 230
+                self.rng.randrange(keys)
+                if self.trace_index % 9
+                else 450 + self.trace_index % 230
             )
             if len(self.inflight) < 48:
                 task = asyncio.create_task(self.fetch(key, deadline, self.generation))
                 self.inflight.add(task)
                 task.add_done_callback(self.inflight.discard)
             else:
+                self.request_errors += 1
                 self.results.append((4.0, False, 0, 1))
             rate = (42 if burst else 10) if self.light else (110 if burst else 18)
             deadline = max(deadline + 1 / rate, now() - 0.04)
@@ -280,16 +286,16 @@ class Services:
         self.encoder, self.reader, self.frames = candidate, task, buf
 
     async def pressure(self, mode, cfg):
-        if mode == "compression" and not self.inventory["gzip"]:
+        if mode in GZIP_LOADS and not self.inventory["gzip"]:
             raise ValueError("gzip not available")
         replacement = []
         try:
-            if mode in ("cpu", "combined", "compression"):
-                count = 2 if mode == "cpu" else 1
-                for _ in range(count):
+            if mode in ("cpu", "combined", *GZIP_LOADS):
+                count = 2 if mode in ("cpu", "pipeline") else 1
+                for index in range(count):
                     cmd = (
                         [GZIP, "-" + str(cfg["compression"]), "-c"]
-                        if mode == "compression"
+                        if mode in GZIP_LOADS and index == 0
                         else ["sha256sum", "/dev/zero"]
                     )
                     with open("/dev/zero", "rb") as zero:  # noqa: ASYNC230 - local character device
@@ -309,7 +315,7 @@ class Services:
             await terminate(p)
         self.bg = replacement
 
-    async def apply(self, cfg, mode):
+    async def apply(self, cfg, mode, reset_trace=False):
         if not legal(cfg) or mode not in LOADS:
             raise ValueError("invalid control")
         video = any(
@@ -321,8 +327,7 @@ class Services:
             if (
                 mode != self.mode
                 or (
-                    mode == "compression"
-                    and cfg["compression"] != self.cfg["compression"]
+                    mode in GZIP_LOADS and cfg["compression"] != self.cfg["compression"]
                 )
                 or any(p.returncode is not None for p in self.bg)
             ):
@@ -333,6 +338,10 @@ class Services:
             raise
         if cfg["pool"] != self.cfg["pool"]:
             self.slots = asyncio.Semaphore(cfg["pool"])
+        if reset_trace:
+            self.cache.clear()
+            self.rng.seed(32)
+            self.trace_index = 0
         self.cfg, self.mode = cfg.copy(), mode
         while len(self.cache) > cfg["cache"]:
             self.cache.popitem(last=False)
@@ -347,6 +356,8 @@ class Services:
             "encoder": self.encoder.pid,
             "epoch": self.generation,
             "actual_nice": priority,
+            "trace_reset": reset_trace,
+            "pressure_workers": len(self.bg),
         }
 
     async def measure(self):
@@ -420,7 +431,11 @@ class Services:
                 "api": os.getpid(),
                 "postgres": self.postmaster,
             },
-            "totals": {"requests": self.sent, "queries": self.queries},
+            "totals": {
+                "requests": self.sent,
+                "queries": self.queries,
+                "errors": self.request_errors,
+            },
             "duration": round(duration, 3),
         }
 
@@ -471,8 +486,8 @@ def inventory() -> dict:
 
 
 @mcp.tool()
-async def apply_limits(config: dict, load: str) -> dict:
-    return await lab.apply(config, load)
+async def apply_limits(config: dict, load: str, reset_trace: bool = False) -> dict:
+    return await lab.apply(config, load, reset_trace)
 
 
 @mcp.tool()

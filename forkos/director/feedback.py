@@ -2,7 +2,7 @@
 
 from benchmarks.mixed.control import misses
 
-from .controls import SPACE
+from .controls import GZIP_LOADS, SPACE
 
 METRIC = {
     "min_fps": "video speed",
@@ -51,7 +51,7 @@ def next_config(trials, p, mode, rejected=()):
         x.update(threads=move("threads", -1), preset=move("preset", 1), cache=256)
         if "min_fps" not in bad:
             x.update(pace=move("pace", -1))
-        if mode == "compression":
+        if mode in GZIP_LOADS:
             x["compression"] = 1
     if "max_pss_mib" in bad:
         x.update(pool=1)
