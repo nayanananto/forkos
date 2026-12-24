@@ -105,7 +105,30 @@ def verify_test(test, before, after, action, diagnosis, epoch):
     )
 
 
-def audit_learning(rows):
+def selected_prediction(diagnosis, action):
+    selected = action["action"]
+    require(
+        selected in (diagnosis["binding_control"], diagnosis["alternative_control"])
+        and diagnosis["binding_control"] != diagnosis["alternative_control"],
+        "Action does not distinguish candidates",
+    )
+    first = selected == diagnosis["binding_control"]
+    which = "primary" if first else "alternative"
+    service = diagnosis["service" if first else "alternative_service"]
+    direction = diagnosis["direction" if first else "alternative_direction"]
+    metric = diagnosis["metric"]
+    return (
+        {
+            "action": selected,
+            "hypothesis": which,
+            "metric": metric,
+            "direction": direction,
+        },
+        {which: f"{service} / {selected} would {direction} {metric}."},
+    )
+
+
+def audit_learning(rows, structured=False):
     samples, incident, experiments, completed, screened = [], [], [], [], []
     stable = False
     active = None
@@ -134,7 +157,12 @@ def audit_learning(rows):
                 screened.append({"action": d["action"], "reason": d["blocked"]})
             elif title == "Settings applied" and e["source"] == "llm":
                 require(active is None and action and diagnosis, "Missing prediction")
-                active = (samples[-1], action, diagnosis, d["readback"]["epoch"])
+                reply, claims = (
+                    selected_prediction(diagnosis, action)
+                    if structured
+                    else (action, diagnosis)
+                )
+                active = (samples[-1], reply, claims, d["readback"]["epoch"])
             elif title == "Verified":
                 require(active is None, "Trial accepted without evaluation")
                 stable = True
@@ -150,7 +178,30 @@ def audit_learning(rows):
             first = "binding_control" in props
             expected = prompt if first else {**prompt, "hypotheses": diagnosis}
             require(row["context"] == expected, "Unexpected model input")
-            if not first:
+            if structured and first:
+                available = [c for c in prompt["available_actions"] if c != "hold"]
+                require(
+                    props["binding_control"]["enum"]
+                    == props["alternative_control"]["enum"]
+                    == available,
+                    "Missing untried actions",
+                )
+                require(
+                    props["metric"]["enum"] == [k[4:] for k in prompt["goal"]],
+                    "Unexpected metric restriction",
+                )
+            elif structured:
+                require(
+                    diagnosis
+                    and props["action"]["enum"]
+                    == [
+                        diagnosis["binding_control"],
+                        diagnosis["alternative_control"],
+                        "hold",
+                    ],
+                    "Model choices changed between calls",
+                )
+            elif not first:
                 require(
                     diagnosis
                     and props["action"]["enum"] == prompt["available_actions"],

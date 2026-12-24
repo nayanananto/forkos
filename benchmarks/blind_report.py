@@ -29,9 +29,11 @@ DEFAULT_WINDOWS = 26
 SEEDS = (32, 182, 683)
 
 
-def audit_prompts(rows, calls, hypotheses=False):
+def audit_prompts(rows, calls, hypotheses=False, structured=False):
     hashes = SYSTEM
-    if hypotheses:
+    if structured:
+        from .hypothesis_audit import STRUCTURED as hashes
+    elif hypotheses:
         from .hypothesis_audit import SYSTEM as hashes
 
     messages = []
@@ -179,7 +181,7 @@ def sustained_miss(samples):
     )
 
 
-def arm_report(root, label, limit, assisted="escalate"):
+def arm_report(root, label, limit, assisted="escalate", structured=False):
     folder = root / label
     (file,) = folder.glob("*.jsonl")
     rows = ndjson(file)
@@ -211,12 +213,12 @@ def arm_report(root, label, limit, assisted="escalate"):
     )
     timing = folder / "inference.ndjson"
     calls = ndjson(timing) if timing.exists() else []
-    messages = audit_prompts(rows, calls, arm == "hypothesis")
+    messages = audit_prompts(rows, calls, arm == "hypothesis", structured)
     extra = {}
     if arm == "hypothesis":
         from .hypothesis_audit import audit_learning
 
-        extra["experiments"] = audit_learning(rows)
+        extra["experiments"] = audit_learning(rows, structured)
     reviews = [e for e in events if e["title"] == "LLM intervention"]
     actions = [e for e in writes if e["source"] == "llm"]
     if arm == "adaptive":
@@ -438,12 +440,14 @@ def analyze(root):
     manifest = load(root / "experiment.json")
     act = load(root / "activation.json")
     require(
-        manifest["strategy"] in ("blind_exports", "extended_exports", "hypotheses")
+        manifest["strategy"]
+        in ("blind_exports", "extended_exports", "hypotheses", "structured_hypotheses")
         and act["model"] == MODEL
         and act["digest"] == DIGEST,
         "Different experiment",
     )
-    hypotheses = manifest["strategy"] == "hypotheses"
+    structured = manifest["strategy"] == "structured_hypotheses"
+    hypotheses = structured or manifest["strategy"] == "hypotheses"
     assisted = "hypothesis" if hypotheses else "escalate"
     extended = manifest["strategy"] == "extended_exports" or hypotheses
     if hypotheses:
@@ -487,7 +491,9 @@ def analyze(root):
             t = ndjson(next((folder / label).glob("*.jsonl")))[0]["time"]
             require(t > last, "Incorrect arm order")
             last = t
-            info, prompts, measured = arm_report(folder, label, limit, assisted)
+            info, prompts, measured = arm_report(
+                folder, label, limit, assisted, structured
+            )
             conversations[f"{n}-{label}"] = prompts
             calls.extend({**x, "round": n, "arm": label} for x in measured)
             if stream:

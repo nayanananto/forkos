@@ -76,6 +76,10 @@ function paint(){
    out+='<circle cx="'+x(slot)+'" cy="'+y(m.pss_mib)+'" r="5" stroke="white" stroke-width="1.5" fill="'+color+'"/>';
    const box=document.createElement('div');box.className='block';
    const fields=[['Peak PSS',m.pss_mib+' MiB'],['Cached reports',m.entries+' / '+s.config.cache],['Video · API p95',m.fps+' FPS · '+m.p95_ms+' ms'],['CPU · errors',m.cpu_pct+'% · '+m.errors],['Settings by',s.source==='llm'?'Qwen':'Feedback']];
+   if(m.service_pss_mib){
+     const mem=m.service_pss_mib;
+     fields.splice(1,0,['API memory',mem.api.toFixed(1)+' MiB'],['Video memory',mem.video.toFixed(1)+' MiB'],['PostgreSQL',mem.postgres.toFixed(1)+' MiB']);
+   }
    box.innerHTML='<div class="row"><b style="color:'+color+'">'+(arms.length===1?'Healthy control':names[i])+'</b><b>'+s.t.toFixed(2)+' s</b></div>'+fields.map(([k,v])=>'<div class="row"><span>'+k+'</span><span>'+v+'</span></div>').join('')+'<b>'+(s.failed.length?'Outside target':'All goals met')+'</b>';
    $('grid').append(box)
  });
@@ -93,21 +97,38 @@ function showTests(messages,a){
      box.append(item);return item;
    }
    const retry=m.input.experiments?.length;
-   add('b', (retry?'Revised hypotheses':'Competing hypotheses')+' · '+diag.service);
+   const structured=!!diag.alternative_direction;
+   const metricName=key=>({pss_mib:'memory (MiB)',cpu_pct:'CPU (%)',fps:'FPS',p95_ms:'API p95 (ms)',errors:'request errors'}[key]||key);
+   const serviceName=key=>({api:'API',postgres:'PostgreSQL',video:'Video'}[key]||key);
+   add('b', (retry?'Revised hypotheses':'Competing hypotheses')+(structured?'':' · '+diag.service));
    for(const key of ['primary','alternative']){
-     const selected=key===choice.hypothesis;
-     add('p',(selected?'Selected · ':'Other · ')+diag[key]);
+     const first=key==='primary';
+     const control=first?diag.binding_control:diag.alternative_control;
+     const selected=structured?control===choice.action:key===choice.hypothesis;
+     const service=first?diag.service:diag.alternative_service;
+     const direction=first?diag.direction:diag.alternative_direction;
+     const description=structured?serviceName(service)+' / '+control+' would '+direction+' '+metricName(diag.metric):diag[key]+' / '+control;
+     add('p',(selected?'Selected · ':'Other · ')+description);
    }
    const i=outcomes.findIndex(x=>x.action===choice.action);
    const test=i>=0?outcomes.splice(i,1)[0]:null;
    if(choice.action==='hold')add('p','Qwen chose to hold the current settings.');
    else {
-     const metric=choice.metric.replaceAll('_',' ');
-     add('p','Proposed '+choice.action+' · Expected '+metric+' to '+choice.direction+'.');
+     const metric=metricName(choice.metric||diag.metric);
+     const direction=structured?(choice.action===diag.binding_control?diag.direction:diag.alternative_direction):choice.direction;
+     if(!structured)add('p','Proposed '+choice.action+' · Expected '+metric+' to '+direction+'.');
+     const servicePss=m.input.now?.measured.service_pss_mib;
+     if(servicePss)add('p','At diagnosis the API used '+servicePss.api.toFixed(1)+' MiB, video '+servicePss.video.toFixed(1)+' MiB and PostgreSQL '+servicePss.postgres.toFixed(1)+' MiB.');
+     if(retry){
+       const previous=m.input.experiments.at(-1);
+       add('p','The model received the result of '+previous.action+' before choosing again. The observed change was '+previous.mean_change+' in '+metricName(previous.prediction.metric)+'.');
+     }
      if(!test)add('p','No completed measurement for this proposal.');
      else{
        const result=test.all_limits_met?'Both checks passed':'Targets still missed';
-       add('strong',result+' · '+metric+' went from '+test.before+' to '+test.after.join(' and ')+'.');
+       const measured=add('strong',result+' · '+metric+' went from '+test.before+' to '+test.after.join(' and ')+'.');
+       if(!test.all_limits_met)measured.style.color='var(--base)';
+       add('p',(test.direction_matched?'Prediction matched. ':'Prediction missed. ')+'Mean change '+(test.mean_change>0?'+':'')+test.mean_change+'.');
        const row=add('div','');
        for(const win of [test.before_seq,...test.after_seq]){
          const b=add('button',(win===test.before_seq?'Before':'After')+' · '+win);

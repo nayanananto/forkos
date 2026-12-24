@@ -144,3 +144,67 @@ def test_prompt_and_result_tampering_fails():
     ):
         with pytest.raises(ValueError):
             verify_test({**measured, field: value}, before, after, action, diag, 3)
+
+
+def test_selected_prediction_must_match_candidates():
+    from benchmarks.hypothesis_audit import selected_prediction
+
+    diagnosis = {
+        "metric": "fps",
+        "service": "video",
+        "binding_control": "threads=4",
+        "direction": "increase",
+        "alternative_service": "api",
+        "alternative_control": "pool=1",
+        "alternative_direction": "decrease",
+    }
+    selected, claim = selected_prediction(diagnosis, {"action": "pool=1"})
+    assert selected["hypothesis"] == "alternative"
+    assert selected["direction"] == "decrease"
+    assert "pool=1" in claim["alternative"]
+    with pytest.raises(ValueError):
+        selected_prediction(diagnosis, {"action": "pool=8"})
+
+
+@pytest.mark.parametrize("fault", ["duplicate", "name_only", "unproposed", "hold"])
+def test_structured_contract(fault):
+    from forkos.director.controls import BASE
+    from forkos.director.hypotheses import propose
+
+    class Fake:
+        async def complete(self, system, context, schema):
+            if system == DIAGNOSE:
+                actions = [s for s in context["available_actions"] if s != "hold"]
+                assert schema["properties"]["binding_control"]["enum"] == actions
+                assert schema["properties"]["alternative_control"]["enum"] == actions
+                return {
+                    "service": "uncertain",
+                    "metric": "fps",
+                    "binding_control": "threads=4",
+                    "direction": "increase",
+                    "alternative_service": "uncertain",
+                    "alternative_control": {
+                        "duplicate": "threads=4",
+                        "name_only": "pool",
+                    }.get(fault, "pool=4"),
+                    "alternative_direction": "decrease",
+                }
+            assert schema["properties"]["action"]["enum"] == [
+                "threads=4",
+                "pool=4",
+                "hold",
+            ]
+            return {"action": "threads=6" if fault == "unproposed" else "hold"}
+
+    task = propose(
+        Fake(),
+        GOAL,
+        [{"config": BASE, "metrics": {"fps": 20}, "failed": ["min_fps"]}],
+        [],
+        {"load": "normal", "screening": [], "preceding_windows": [], "experiments": []},
+    )
+    if fault == "hold":
+        assert asyncio.run(task)["decision"] == "hold"
+    else:
+        with pytest.raises(ValueError):
+            asyncio.run(task)
