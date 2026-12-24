@@ -1,6 +1,7 @@
 """Offline replay of the hypothesis protocol. Never imported by the live worker."""
 
 import hashlib
+import itertools
 import json
 from statistics import mean
 
@@ -132,7 +133,64 @@ def selected_prediction(diagnosis, action):
     )
 
 
-def audit_learning(rows, structured=False):
+def reviewed_prediction(diagnosis, reply, comparison):
+    """Independently match the chosen option to its forecast in presentation order."""
+    name = reply["action"]
+    arms = [x["action"] for x in comparison["candidates"]]
+    require(name in arms and len(set(arms)) == 2, "Unexpected reviewer action")
+    expected = reply["first_effect" if arms.index(name) == 0 else "second_effect"]
+    first = name == diagnosis["binding_control"]
+    key = "primary" if first else "alternative"
+    service = diagnosis["service" if first else "alternative_service"]
+    metric = diagnosis["metric"]
+    return (
+        {"action": name, "hypothesis": key, "metric": metric, "direction": expected},
+        {key: f"{service} / {name} would {expected} {metric}."},
+    )
+
+
+def decisions(messages):
+    results = []
+    for prev, current in itertools.pairwise(messages):
+        if current["phase"] != "ranking" or not current["output"]:
+            continue
+        ctx = current["input"]
+        reply = current["output"]
+        candidates = ctx["candidates"]
+        name = reply["action"]
+        prior = ctx["completed_tests"]
+        require(prev["phase"] == "diagnosis" and prev["output"], "Missing nomination")
+        index = next(
+            (i for i, x in enumerate(candidates, 1) if x["action"] == name), None
+        )
+        require(index or name == "hold", "Action absent from menu")
+        results.append(
+            {
+                "options": [x["action"] for x in candidates],
+                "selected": name,
+                "position": index,
+                "original_position": (
+                    1 if name == prev["output"]["binding_control"] else 2
+                )
+                if index
+                else None,
+                "driver": reply["driver"],
+                "required_direction": reply["required_direction"],
+                "forecast": reply["first_effect" if index == 1 else "second_effect"]
+                if index
+                else None,
+                "retry": bool(prior),
+                "changed_control": (
+                    name.split("=")[0] != prior[-1]["action"].split("=")[0]
+                )
+                if prior and index
+                else None,
+            }
+        )
+    return results
+
+
+def audit_learning(rows, structured=False, reverse=None):
     samples, incident, experiments, completed, screened = [], [], [], [], []
     stable = False
     active = None
@@ -140,6 +198,7 @@ def audit_learning(rows, structured=False):
     diagnosis = None
     action = None
     cores = None
+    review = None
     for row in rows:
         kind = row["kind"]
         if kind == "measurement":
@@ -161,11 +220,12 @@ def audit_learning(rows, structured=False):
                 screened.append({"action": d["action"], "reason": d["blocked"]})
             elif title == "Settings applied" and e["source"] == "llm":
                 require(active is None and action and diagnosis, "Missing prediction")
-                reply, claims = (
-                    selected_prediction(diagnosis, action)
-                    if structured
-                    else (action, diagnosis)
-                )
+                if reverse is not None:
+                    reply, claims = reviewed_prediction(diagnosis, action, review)
+                elif structured:
+                    reply, claims = selected_prediction(diagnosis, action)
+                else:
+                    reply, claims = action, diagnosis
                 active = (samples[-1], reply, claims, d["readback"]["epoch"])
             elif title == "Verified":
                 require(active is None, "Trial accepted without evaluation")
@@ -181,6 +241,31 @@ def audit_learning(rows, structured=False):
             props = row["schema"]["properties"]
             first = "binding_control" in props
             expected = prompt if first else {**prompt, "hypotheses": diagnosis}
+            if reverse is not None and not first:
+                from forkos.director.selection import comparison, review_fields
+
+                require(diagnosis is not None, "Missing first-stage model output")
+                expected = review = comparison(prompt, diagnosis, reverse)
+                require(
+                    row["schema"]["properties"] == review_fields(review),
+                    "Invalid selection schema",
+                )
+                actions = [
+                    diagnosis["binding_control"],
+                    diagnosis["alternative_control"],
+                ]
+                if reverse:
+                    actions.reverse()
+                require(
+                    [item["action"] for item in review["candidates"]] == actions
+                    and props["action"]["enum"] == [*actions, "hold"],
+                    "Changed review order or actions",
+                )
+                require(
+                    row["context"] == expected,
+                    "Selection differs from measured evidence",
+                )
+                continue
             require(row["context"] == expected, "Unexpected model input")
             if structured and first:
                 available = [c for c in prompt["available_actions"] if c != "hold"]

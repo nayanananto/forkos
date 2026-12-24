@@ -16,6 +16,8 @@ button{padding:8px 12px;border-radius:7px;border:1px solid var(--rule);font:600 
 #grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin-top:14px}
 .block{border:1px solid var(--rule);border-radius:10px;padding:13px 16px}.block .row{margin:5px 0}.block .row span:first-child{color:var(--sub)}
 #trials{display:grid;gap:12px;overflow-wrap:anywhere}
+.candidate{border:1px solid var(--rule);border-radius:8px;padding:10px 13px;background:white;margin:8px 0;color:var(--sub);font-size:14px}
+.candidate b{color:var(--ink)}.candidate.picked{border-color:#7193ed;background:#f0f5ff}.candidate.picked b{color:#2346a9}
 #trials article{margin-top:15px;background:#f7f9fd;border-left:3px solid var(--purple);padding:13px 16px;border-radius:0 7px 7px 0}
 #trials strong{color:var(--model)}#trials p{margin:5px 0}
 #trials button{margin-top:5px;font-size:12px}
@@ -88,20 +90,37 @@ function paint(){
 function showTests(messages,a){
  const section=$('trials');section.replaceChildren();
  const outcomes=[...(a.experiments||[])];
- for(const m of messages){
-   const diag=m.input?.hypotheses, choice=m.output;
+ for(const [index,m] of messages.entries()){
+   const fresh=!!m.input?.candidates;
+   const diag=fresh?messages[index-1]?.output:m.input?.hypotheses, choice=m.output;
    if(!diag||!choice)continue;
    const box=document.createElement('article');
    function add(tag,value){
      const item=document.createElement(tag);item.textContent=value;
      box.append(item);return item;
    }
-   const retry=m.input.experiments?.length;
+   const tests=m.input.completed_tests||m.input.experiments;
+   const retry=tests?.length;
    const structured=!!diag.alternative_direction;
    const metricName=key=>({pss_mib:'memory (MiB)',cpu_pct:'CPU (%)',fps:'FPS',p95_ms:'API p95 (ms)',errors:'request errors'}[key]||key);
    const serviceName=key=>({api:'API',postgres:'PostgreSQL',video:'Video'}[key]||key);
    add('b', (retry?'Revised hypotheses':'Competing hypotheses')+(structured?'':' · '+diag.service));
-   for(const key of ['primary','alternative']){
+   if(fresh){
+     add('p','Qwen identified '+serviceName(choice.driver)+' as the likely contributor. It said '+metricName(diag.metric)+' should '+choice.required_direction+'.');
+     for(const [i,option] of m.input.candidates.entries()){
+       const line=document.createElement('div');
+       line.className='candidate';
+       if(option.action===choice.action)line.classList.add('picked');
+       const title=document.createElement('b');
+       title.textContent=(i+1)+' / '+serviceName(option.service)+' / '+option.action+(option.action===choice.action?'  (selected)':'');
+       const original=option.action===diag.binding_control?diag.direction:diag.alternative_direction;
+       const effect=i===0?choice.first_effect:choice.second_effect;
+       const history=option.previous_tests.length;
+       const detail=document.createElement('div');
+       detail.textContent='Initial prediction \u00b7 '+original+' / Fresh prediction \u00b7 '+effect+'. '+(history?'Already tested this control.':'No earlier model test of this control.');
+       line.append(title,detail);box.append(line);
+     }
+   } else for(const key of ['primary','alternative']){
      const first=key==='primary';
      const control=first?diag.binding_control:diag.alternative_control;
      const selected=structured?control===choice.action:key===choice.hypothesis;
@@ -117,11 +136,11 @@ function showTests(messages,a){
      const metric=metricName(choice.metric||diag.metric);
      const direction=structured?(choice.action===diag.binding_control?diag.direction:diag.alternative_direction):choice.direction;
      if(!structured)add('p','Proposed '+choice.action+' · Expected '+metric+' to '+direction+'.');
-     const servicePss=m.input.now?.measured.service_pss_mib;
+     const servicePss=(m.input.now||m.input.current)?.measured.service_pss_mib;
      if(servicePss)add('p','At diagnosis the API used '+servicePss.api.toFixed(1)+' MiB, video '+servicePss.video.toFixed(1)+' MiB and PostgreSQL '+servicePss.postgres.toFixed(1)+' MiB.');
      if(retry){
-       const previous=m.input.experiments.at(-1);
-       add('p','The model received the result of '+previous.action+' before choosing again. The observed change was '+previous.mean_change+' in '+metricName(previous.prediction.metric)+'.');
+       const previous=tests.at(-1);
+       add('p','The model received the result of '+previous.action+' before choosing again. The observed change was '+previous.mean_change+' in '+metricName(previous.metric||previous.prediction.metric)+'.');
      }
      if(!test)add('p','No completed measurement for this proposal.');
      else{

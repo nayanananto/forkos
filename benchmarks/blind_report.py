@@ -29,9 +29,11 @@ DEFAULT_WINDOWS = 26
 SEEDS = (32, 182, 683)
 
 
-def audit_prompts(rows, calls, hypotheses=False, structured=False):
+def audit_prompts(rows, calls, hypotheses=False, structured=False, selection=False):
     hashes = SYSTEM
-    if structured:
+    if selection:
+        from .hypothesis_audit import SELECTION as hashes
+    elif structured:
         from .hypothesis_audit import STRUCTURED as hashes
     elif hypotheses:
         from .hypothesis_audit import SYSTEM as hashes
@@ -58,7 +60,23 @@ def audit_prompts(rows, calls, hypotheses=False, structured=False):
                 and last["policy"]["limits"] == GOALS,
                 "Model context mismatch",
             )
-            if phase == "diagnosis" or hypotheses:
+            if selection and phase == "ranking":
+                require(
+                    set(ctx)
+                    == {
+                        "limits",
+                        "outside_limits",
+                        "metric",
+                        "manual",
+                        "current",
+                        "earlier_readings",
+                        "completed_tests",
+                        "candidates",
+                    },
+                    "Unexpected review inputs",
+                )
+                current = ctx["current"]
+            elif phase == "diagnosis" or hypotheses:
                 require(
                     ctx["load"] == "normal" and ctx["goal"] == GOALS,
                     "Unexpected scenario metadata",
@@ -181,7 +199,7 @@ def sustained_miss(samples):
     )
 
 
-def arm_report(root, label, limit, assisted="escalate", structured=False):
+def arm_report(root, label, limit, assisted="escalate", structured=False, reverse=None):
     folder = root / label
     (file,) = folder.glob("*.jsonl")
     rows = ndjson(file)
@@ -213,12 +231,18 @@ def arm_report(root, label, limit, assisted="escalate", structured=False):
     )
     timing = folder / "inference.ndjson"
     calls = ndjson(timing) if timing.exists() else []
-    messages = audit_prompts(rows, calls, arm == "hypothesis", structured)
+    messages = audit_prompts(
+        rows, calls, arm == "hypothesis", structured, reverse is not None
+    )
     extra = {}
     if arm == "hypothesis":
         from .hypothesis_audit import audit_learning
 
-        extra["experiments"] = audit_learning(rows, structured)
+        extra["experiments"] = audit_learning(rows, structured, reverse)
+        if reverse is not None:
+            from .hypothesis_audit import decisions
+
+            extra["decisions"] = decisions(messages)
     reviews = [e for e in events if e["title"] == "LLM intervention"]
     actions = [e for e in writes if e["source"] == "llm"]
     if arm == "adaptive":
@@ -441,12 +465,19 @@ def analyze(root):
     act = load(root / "activation.json")
     require(
         manifest["strategy"]
-        in ("blind_exports", "extended_exports", "hypotheses", "structured_hypotheses")
+        in (
+            "blind_exports",
+            "extended_exports",
+            "hypotheses",
+            "structured_hypotheses",
+            "independent_selection",
+        )
         and act["model"] == MODEL
         and act["digest"] == DIGEST,
         "Different experiment",
     )
-    structured = manifest["strategy"] == "structured_hypotheses"
+    selection = manifest["strategy"] == "independent_selection"
+    structured = selection or manifest["strategy"] == "structured_hypotheses"
     hypotheses = structured or manifest["strategy"] == "hypotheses"
     assisted = "hypothesis" if hypotheses else "escalate"
     extended = manifest["strategy"] == "extended_exports" or hypotheses
@@ -492,7 +523,12 @@ def analyze(root):
             require(t > last, "Incorrect arm order")
             last = t
             info, prompts, measured = arm_report(
-                folder, label, limit, assisted, structured
+                folder,
+                label,
+                limit,
+                assisted,
+                structured,
+                (n == 2) if selection else None,
             )
             conversations[f"{n}-{label}"] = prompts
             calls.extend({**x, "round": n, "arm": label} for x in measured)

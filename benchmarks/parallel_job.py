@@ -3,6 +3,7 @@
 import argparse
 import base64
 import hashlib
+import json
 import subprocess
 from pathlib import Path
 
@@ -22,12 +23,20 @@ FILES = [
 
 
 def build(
-    output, contention=False, blind_exports=False, extended=False, hypotheses=False
+    output,
+    contention=False,
+    blind_exports=False,
+    extended=False,
+    hypotheses=False,
+    check_order=None,
 ):
+    hypotheses = hypotheses or check_order is not None
     extended = extended or hypotheses
     blind_exports = blind_exports or extended
     rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     files = FILES.copy()
+    if check_order is not None:
+        files.extend(["benchmarks/selection_probe.py", "benchmarks/gpu_trial.py"])
     if blind_exports:
         files.append("benchmarks/blind_exports.py")
         if extended and not hypotheses:
@@ -60,6 +69,16 @@ def build(
         if "CONTENTION = False" not in script:
             raise ValueError("Commit the contention harness before building")
         script = script.replace("CONTENTION = False", "CONTENTION = True", 1)
+    if check_order is not None:
+        from .selection_probe import originals
+
+        requests = originals(check_order)
+        if not requests or 'ORDER_DATA = ""' not in script:
+            raise ValueError("Missing committed order check or inputs")
+        payload = base64.b64encode(
+            json.dumps(requests, ensure_ascii=False).encode()
+        ).decode()
+        script = script.replace('ORDER_DATA = ""', f'ORDER_DATA = "{payload}"', 1)
     compile(script, "trial.py", "exec")
     output.write_text(script, encoding="utf8")
     print(rev, len(script))
@@ -73,6 +92,7 @@ if __name__ == "__main__":
     mode.add_argument("--blind-exports", action="store_true")
     mode.add_argument("--blind-extended", action="store_true")
     mode.add_argument("--hypotheses", action="store_true")
+    mode.add_argument("--check-order", type=Path)
     args = parser.parse_args()
     build(
         args.output,
@@ -80,4 +100,5 @@ if __name__ == "__main__":
         args.blind_exports,
         args.blind_extended,
         args.hypotheses,
+        args.check_order,
     )

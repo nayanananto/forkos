@@ -290,3 +290,62 @@ def test_review_is_independent_and_preserves_the_answer(reverse):
     assert choice(result, {**response, "action": "hold"}) is None
     with pytest.raises(ValueError):
         choice(result, {**response, "action": "knob=4"})
+
+
+def test_replay_uses_reviewed_forecast_when_order_reverses():
+    from benchmarks.hypothesis_audit import decisions, reviewed_prediction
+
+    diag = {
+        "binding_control": "a=1",
+        "alternative_control": "b=2",
+        "service": "aa",
+        "alternative_service": "bb",
+        "direction": "increase",
+        "alternative_direction": "increase",
+        "metric": "speed",
+    }
+    review = {
+        "candidates": [{"action": "b=2"}, {"action": "a=1"}],
+        "completed_tests": [{"action": "a=3"}],
+    }
+    output = {
+        "action": "b=2",
+        "required_direction": "decrease",
+        "driver": "bb",
+        "first_effect": "decrease",
+        "second_effect": "increase",
+    }
+    prediction, claims = reviewed_prediction(diag, output, review)
+    assert prediction["direction"] == "decrease"
+    assert prediction["hypothesis"] == "alternative"
+    assert claims["alternative"] == "bb / b=2 would decrease speed."
+    messages = [
+        {"phase": "diagnosis", "output": diag},
+        {"phase": "ranking", "output": output, "input": review},
+    ]
+    result = decisions(messages)[0]
+    assert result["position"] == 1 and result["original_position"] == 2
+    assert result["changed_control"] and result["retry"]
+    with pytest.raises(ValueError):
+        reviewed_prediction(diag, {**output, "action": "c=1"}, review)
+
+
+def test_order_probe_changes_only_two_orders():
+    from benchmarks.selection_probe import variants
+
+    request = {
+        "input": {"candidates": [{"action": "a"}, {"action": "b"}], "reading": 4},
+        "schema": {"properties": {"action": {"enum": ["a", "b", "hold"]}}},
+        "system": "fixed",
+    }
+    pairs = set()
+    for metadata, probe in variants([request]):
+        candidates = probe["input"]["candidates"]
+        options = probe["schema"]["properties"]["action"]["enum"]
+        pairs.add((candidates[0]["action"], options[0]))
+        if metadata["swap_text"]:
+            candidates.reverse()
+        if metadata["swap_enum"]:
+            options[:2] = options[:2][::-1]
+        assert probe == request
+    assert pairs == {("a", "a"), ("a", "b"), ("b", "a"), ("b", "b")}

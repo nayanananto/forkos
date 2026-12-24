@@ -24,6 +24,7 @@ CONTENTION = False
 BLIND_EXPORTS = False
 EXTENDED = False
 HYPOTHESES = False
+ORDER_DATA = ""
 OUT = Path("/kaggle/working")
 API = "http://127.0.0.1:11434/api/"
 
@@ -123,7 +124,9 @@ def setup(tmp, home):
             {
                 "revision": REV,
                 "archive_sha256": ARCHIVE,
-                "strategy": "independent_selection"
+                "strategy": "order_check"
+                if ORDER_DATA
+                else "independent_selection"
                 if HYPOTHESES
                 else "extended_exports"
                 if EXTENDED
@@ -309,6 +312,17 @@ def experiment(tmp, project, py, home, models, reply):
         write(result / "warmup.json", reply)
         if CONTENTION:
             env["FORKOS_BENCHMARK_RESIDENT"] = "1"
+            if ORDER_DATA:
+                note("Replaying selections without the workload")
+                (folder / "reviews.json").write_bytes(
+                    base64.b64decode(ORDER_DATA, validate=True)
+                )
+                try:
+                    run(py, "-m", "benchmarks.selection_probe", timeout=690, **args)
+                    check_gpu(result / "device_after.json")
+                finally:
+                    shutil.copytree(result, OUT / "order-check")
+                return
             if HYPOTHESES:
                 env["FORKOS_HYPOTHESES"] = "1"
             if EXTENDED:
