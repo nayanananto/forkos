@@ -1,0 +1,120 @@
+name: Qwen 3B and 14B comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/qwen-comparison]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run application tests on a clean runner
+        run: |
+          python -m pip install -q -r requirements.txt -r requirements-dev.txt numpy
+          python -m pytest -q --tb=short -rs
+      - name: Exercise light Linux mode and a pool reconnection
+        run: |
+          python -m pip install -q -r requirements-live.txt
+          python -m benchmarks.live_light
+  live:
+    strategy:
+      fail-fast: false
+      matrix:
+        replicate: [1, 2, 3]
+        size: [14b, 3b]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      FORKOS_LONG_REVIEW: "1"
+      FORKOS_MODEL_TIMINGS: results/inference.ndjson
+      MODEL: ${{ matrix.size == '14b' && 'qwen3:14b' || 'qwen2.5:3b' }}
+      PYTHONUNBUFFERED: "1"
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_NO_CLOUD: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux services and controller dependencies
+        run: |
+          mkdir results
+          echo "$GITHUB_SHA" >results/revision.txt
+          python -m pip install -q -r requirements.txt -r requirements-dev.txt asyncpg==0.32.0 aiohttp==3.14.5 imageio-ffmpeg==0.6.0 playwright
+          pg_config --version
+          which google-chrome
+      - name: Check controller invariants
+        run: python -m pytest -q tests/test_director.py
+      - name: Load Qwen on this runner
+        run: |
+          sed -e 's/qwen3:14b/qwen2.5:3b/g' -e 's/bdbd181c33f2ed1b31c972991882db3cf4d192569092138a7d29e973cd9debe8/357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b/g' benchmarks/ci/integration.sh > "$RUNNER_TEMP/live-model.sh"
+          if [[ "$MODEL" == "qwen3:14b" ]]; then cp benchmarks/ci/integration.sh "$RUNNER_TEMP/live-model.sh"; fi
+          sed -i '$s/$/ >results\/warmup.json/' "$RUNNER_TEMP/live-model.sh"
+          bash "$RUNNER_TEMP/live-model.sh"
+          lscpu >results/cpu.txt
+          free -m >results/memory.txt
+      - name: Run dashboard and real Linux services
+        run: |
+          python -m forkos.director --model "$MODEL" --logs results >results/server.txt 2>&1 &
+          server=$!
+          trap 'kill "$server" || true; wait "$server" || true' EXIT
+          canary=0
+          python -m benchmarks.live_canary --browser || canary=$?
+          mkdir -p results/main
+          mv results/*.jsonl results/main/
+          if [[ '${{ matrix.replicate }}' == 2 ]]; then
+            python -m benchmarks.live_pair --reverse
+          else
+            python -m benchmarks.live_pair
+          fi
+          test "$canary" = 0
+          if pgrep -af '[/]postgres -D /tmp/forkos-|[/]ffmpeg[^ ]* -nostdin -loglevel error -stats_period'; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.size }}-live-${{ matrix.replicate }}
+          path: results
+          retention-days: 7
+  audit:
+    needs: [regression, live]
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [14b, 3b]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ matrix.size }}-live-*
+          path: evidence
+      - name: Verify measurements from all nine sessions
+        run: |
+          for i in 1 2 3; do mv "evidence/${{ matrix.size }}-live-$i" "evidence/live-$i"; done
+          mkdir review
+          python -m benchmarks.live_report evidence --output review/summary.json
+          python -m benchmarks.export_demo evidence/live-2 "$GITHUB_RUN_ID" --output review/ForkOS-demo.html
+          python -m benchmarks.audit_checks evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ForkOS-review-${{ matrix.size }}
+          path: review/
+          if-no-files-found: error
+          retention-days: 14

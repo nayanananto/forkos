@@ -101,3 +101,5 @@ python -m benchmarks.export_demo ARTIFACTS/live-2 RUN_ID --output review.html
 ```
 
 The audit recalculates target misses, checks the two samples behind every success, compares the recorded service PIDs, matches model changes to actual proposals, and verifies elapsed times and counts. A sample already in progress when a priority changes is discarded. Sequence numbers must be consecutive inside each revision. At a revision boundary one discarded in-flight sample is permitted.
+
+See [Qwen 3B and 14B results](submission/qwen/README.md) for the separate five-minute inference experiment.
