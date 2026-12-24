@@ -12,7 +12,7 @@ GOAL = "Prioritize the API and maintain 140 FPS"
 FOLLOW_UP = 5
 
 
-def wait(predicate, timeout=240):
+def wait(predicate, timeout=700):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         s = state()

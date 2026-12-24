@@ -366,7 +366,12 @@ class Director:
         # No call can hold up fallback indefinitely, even if its HTTP stream stalls.
         task = self.pending
         deadline = asyncio.get_running_loop().call_later(
-            max(0.1, 150 - (time.monotonic() - self.review_start)), task.cancel
+            max(
+                0.1,
+                (600 if os.getenv("FORKOS_LONG_REVIEW") == "1" else 150)
+                - (time.monotonic() - self.review_start),
+            ),
+            task.cancel,
         )
         task.add_done_callback(lambda _: deadline.cancel())
         self.request_rev = self.active
@@ -459,7 +464,8 @@ class Director:
                 if (
                     checks
                     and not self.screening
-                    and time.monotonic() - self.review_start < 95
+                    and time.monotonic() - self.review_start
+                    < (300 if os.getenv("FORKOS_LONG_REVIEW") == "1" else 95)
                 ):
                     self.screening = [
                         {"action": x["action"], "reason": x["blocked"]} for x in checks

@@ -513,3 +513,28 @@ def test_model_chooses_the_search_dimension_without_a_supplied_target_value():
             await m.plan(*args)
 
     asyncio.run(run())
+
+
+def test_model_timing_separates_phases_and_preserves_missing_values():
+    from forkos.director.model import timing_row
+
+    row = timing_row(
+        "m",
+        "ranking",
+        "stop",
+        {
+            "load_duration": 1_000_000_000,
+            "prompt_eval_duration": 500_000_000,
+            "eval_duration": 2_000_000_000,
+            "eval_count": 40,
+        },
+        4,
+    )
+    assert (
+        row["load_s"],
+        row["prompt_s"],
+        row["generation_s"],
+        row["tokens_per_s"],
+    ) == (1, 0.5, 2, 20)
+    failed = timing_row("m", "diagnosis", "timeout", {}, 300)
+    assert failed["tokens_per_s"] is None and failed["prompt_s"] is None

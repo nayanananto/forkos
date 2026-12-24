@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 
 ROOT = "http://127.0.0.1:8770/api/control"
-client = httpx.Client(timeout=145, trust_env=False)
+client = httpx.Client(timeout=320, trust_env=False)
 out = Path("results")
 out.mkdir(exist_ok=True)
 checks = []
@@ -25,7 +25,7 @@ def act(operation, value=""):
     return r.json()
 
 
-def until(label, test, timeout=180):
+def until(label, test, timeout=660):
     start = time.monotonic()
     while True:
         s = state()
@@ -175,7 +175,7 @@ def main():
             "manual review",
             lambda s: event(s, "LLM intervention") and s["owner"] == "llm",
         )
-        until("proposal returned", lambda s: event(s, "Model returned"), 185)
+        until("proposal returned", lambda s: event(s, "Model returned"), 640)
         resolved = until(
             "stretch outcome", lambda s: s["health"] == "limited" or stable(s)
         )
@@ -190,7 +190,7 @@ def main():
             and e["detail"]["automatic"]
             for e in automatic["events"]
         )
-        until("dual target proposal", lambda s: event(s, "Model returned"), 185)
+        until("dual target proposal", lambda s: event(s, "Model returned"), 640)
         outcome = until("dual target verified", stable)
         assert outcome["history"][-1]["metrics"]["fps"] >= 100
         assert outcome["history"][-1]["metrics"]["p95_ms"] <= 28
@@ -252,7 +252,7 @@ def main():
             and e["title"] == "Settings applied"
             for e in s["events"]
         )
-        back = until("model answered", lambda s: event(s, "Model returned"), 185)
+        back = until("model answered", lambda s: event(s, "Model returned"), 640)
         assert not stable(back)
         until("unresolved", lambda s: s["health"] == "limited")
         assert (

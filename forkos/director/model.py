@@ -1,7 +1,11 @@
 """Bounded local model requests. Neither model operation can submit a command."""
 
+import asyncio
 import json
+import os
 import sys
+import time
+from pathlib import Path
 
 import httpx
 import psutil
@@ -17,6 +21,37 @@ def object_schema(properties):
         "required": list(properties),
         "additionalProperties": False,
     }
+
+
+def timing_row(model, phase, status, data, wall):
+    """Ollama response durations are nanoseconds. Preserve absent observations."""
+
+    def seconds(key):
+        return data[key] / 1e9 if isinstance(data.get(key), (float, int)) else None
+
+    tokens = data.get("eval_count")
+    generation = seconds("eval_duration")
+    return {
+        "model": model,
+        "phase": phase,
+        "status": status,
+        "finished": time.time(),
+        "wall_s": wall,
+        "load_s": seconds("load_duration"),
+        "prompt_s": seconds("prompt_eval_duration"),
+        "prompt_tokens": data.get("prompt_eval_count"),
+        "generation_s": generation,
+        "generated_tokens": tokens,
+        "tokens_per_s": tokens / generation
+        if generation and tokens is not None
+        else None,
+        "total_s": seconds("total_duration"),
+    }
+
+
+def append_timing(dest, row):
+    with Path(dest).open("a", encoding="utf8") as stream:
+        print(json.dumps(row), file=stream)
 
 
 class LocalModel:
@@ -96,7 +131,10 @@ class LocalModel:
                 "temperature": 0,
                 "num_predict": 200,
                 "num_ctx": 4096,
-                "num_thread": 4 if self.name.startswith("qwen3:") else 2,
+                "num_thread": 4
+                if self.name.startswith("qwen3:")
+                or os.getenv("FORKOS_LONG_REVIEW") == "1"
+                else 2,
                 "seed": 72,
             },
             "messages": [
@@ -111,12 +149,38 @@ class LocalModel:
         }
         if self.name.startswith("qwen3:"):
             request["think"] = False
-        async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
-            response = await client.post(
-                "http://127.0.0.1:11434/api/chat", json=request
+        timeout = 300 if os.getenv("FORKOS_LONG_REVIEW") == "1" else 120
+        phase = (
+            "intent"
+            if "priority" in schema["properties"]
+            else (
+                "diagnosis" if "binding_control" in schema["properties"] else "ranking"
             )
-            response.raise_for_status()
-            data = response.json()
+        )
+        started = time.monotonic()
+        data = {}
+        status = "cancelled"
+        try:
+            async with httpx.AsyncClient(trust_env=False, timeout=timeout) as client:
+                response = await asyncio.wait_for(
+                    client.post("http://127.0.0.1:11434/api/chat", json=request),
+                    timeout=timeout,
+                )
+                response.raise_for_status()
+                data = response.json()
+                status = data.get("done_reason", "complete")
+        except TimeoutError as exc:
+            status = "timeout"
+            raise httpx.ReadTimeout("Local model deadline") from exc
+        except Exception as exc:
+            status = type(exc).__name__
+            raise
+        finally:
+            if dest := os.getenv("FORKOS_MODEL_TIMINGS"):
+                row = timing_row(
+                    self.name, phase, status, data, time.monotonic() - started
+                )
+                await asyncio.to_thread(append_timing, dest, row)
         if (
             not data.get("done")
             or data.get("done_reason") == "length"
