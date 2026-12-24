@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from statistics import median
 
-from .live_canary import ROOT, act, client, stable, state
+from .live_canary import PARALLEL, ROOT, act, client, stable, state
 
 GOAL = "Prioritize the API and maintain 140 FPS"
 FOLLOW_UP = 5
@@ -55,9 +55,18 @@ def analyze(records, revision, strategy):
             e["title"] == "LLM intervention" and e["detail"]["automatic"]
             for e in events
         )
-        assert model
+        assert model or (
+            PARALLEL and any(e["title"] == "Review cancelled" for e in events)
+        )
+        if PARALLEL:
+            assert any(s.get("parallel_review") for s in samples)
+            assert any(
+                e["title"] == "LLM intervention" and e["detail"].get("parallel")
+                for e in events
+            )
     return {
         "strategy": strategy,
+        "parallel": strategy == "hybrid" and PARALLEL,
         "policy": policy,
         "start": effects[0]["detail"]["readback"]["config"],
         "status": end["title"],
@@ -91,7 +100,7 @@ def analyze(records, revision, strategy):
 def run(strategy):
     if state()["stage"] != "offline":
         raise RuntimeError("Run this benchmark with an idle server.")
-    opened = act("start", strategy)
+    opened = act("start", "parallel" if PARALLEL and strategy == "hybrid" else strategy)
     try:
         wait(stable)
         response = act("priority", GOAL)

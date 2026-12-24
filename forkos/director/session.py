@@ -124,6 +124,7 @@ class Director:
     def view(self):
         return {
             "strategy": self.strategy,
+            "parallel_review": self.parallel and self.pending is not None,
             "session": self.run_id,
             "stage": self.stage,
             "model": self.model.name,
@@ -142,9 +143,13 @@ class Director:
             "profiles": len(self.profiles),
         }
 
+    @property
+    def parallel(self):
+        return self.strategy == "parallel"
+
     def start(self, strategy="hybrid"):
-        if strategy not in ("hybrid", "traditional"):
-            raise ValueError("Choose hybrid or traditional control.")
+        if strategy not in ("hybrid", "traditional", "parallel"):
+            raise ValueError("Choose hybrid, traditional or parallel control.")
         if self.task and not self.task.done():
             raise ValueError("A session is already running.")
         self.strategy = strategy
@@ -182,15 +187,23 @@ class Director:
             if wait:
                 await self.task
 
-    def invalidate(self):
+    def retire_review(self, note):
         if self.pending:
             if self.pending.done() and not self.pending.cancelled():
                 self.pending.exception()
             self.pending.cancel()
             self.pending = None
             self.event(
-                "llm", "Review cancelled", "A newer request superseded this review."
+                "llm",
+                "Review cancelled",
+                note,
+                review_revision=self.request_rev,
+                seconds=round(time.monotonic() - self.review_start, 3),
+                parallel=self.parallel,
             )
+
+    def invalidate(self):
+        self.retire_review("A newer request superseded this review.")
         self.review = False
         self.owner = "traditional"
 
@@ -317,7 +330,7 @@ class Director:
 
     async def consult(self, manual):
         # A failed probe is a fallback, not a model decision.
-        if hasattr(self.model, "availability"):
+        if not self.parallel and hasattr(self.model, "availability"):
             version = self.active
             state = await self.model.availability()
             if version != self.revision or self.stopping:
@@ -338,8 +351,9 @@ class Director:
         self.review = False
         self.consulted = True
         self.exhausted = False
-        self.owner = "llm"
-        self.health = "reviewing"
+        if not self.parallel:
+            self.owner = "llm"
+            self.health = "reviewing"
         self.event(
             "llm",
             "LLM intervention",
@@ -348,6 +362,8 @@ class Director:
             else "Feedback has not resolved " + reason(self.trials[-1]["failed"]) + ".",
             model=self.model.name,
             automatic=not manual,
+            parallel=self.parallel,
+            origin=self.cfg.copy(),
         )
         self.launch_review()
 
@@ -362,7 +378,18 @@ class Director:
             "docs": {**self.docs, "load": self.mode, "screening": self.screening},
         }
         self.record("review", context=context)
-        self.pending = asyncio.create_task(self.model.plan(**context))
+        self.request_cfg = self.cfg.copy()
+        self.request_misses = set(self.trials[-1]["failed"])
+        self.request_epoch = self.epoch
+
+        async def predict():
+            if self.parallel and hasattr(self.model, "availability"):
+                state = await self.model.availability()
+                if not state["ready"]:
+                    raise RuntimeError("Model unavailable")
+            return await self.model.plan(**context)
+
+        self.pending = asyncio.create_task(predict())
         # No call can hold up fallback indefinitely, even if its HTTP stream stalls.
         task = self.pending
         deadline = asyncio.get_running_loop().call_later(
@@ -434,12 +461,20 @@ class Director:
             "Model returned",
             result["observation"],
             proposal=result,
+            parallel=self.parallel,
+            origin=self.request_cfg,
+            request_epoch=self.request_epoch,
+            latest_epoch=self.epoch,
             seconds=round(time.monotonic() - self.call_started, 2),
         )
         latest = self.trials[-1]
         skip = None
         if not latest["failed"]:
             skip = "The latest sample meets every target."
+        elif self.parallel and set(latest["failed"]) != self.request_misses:
+            skip = "The failing targets changed during inference."
+        elif self.parallel and self.attempts + self.model_trials >= 4:
+            skip = "Feedback already used the correction budget."
         elif self.policy["limits"]["min_fps"] > max(SPACE["pace"]):
             skip = f"This encoder is capped at {max(SPACE['pace'])} fps. Lower the FPS target."
         elif result["decision"] == "hold":
@@ -451,6 +486,7 @@ class Director:
                 self.policy,
                 self.mode,
                 self.rejected,
+                origin=self.request_cfg if self.parallel else None,
             )
             for item in checks:
                 if item["blocked"]:
@@ -470,8 +506,9 @@ class Director:
                     self.screening = [
                         {"action": x["action"], "reason": x["blocked"]} for x in checks
                     ]
-                    self.owner = "llm"
-                    self.health = "reviewing"
+                    if not self.parallel:
+                        self.owner = "llm"
+                        self.health = "reviewing"
                     self.event(
                         "llm",
                         "Revising proposal",
@@ -484,6 +521,16 @@ class Director:
             self.event("traditional", "No trial needed", skip)
             self.health = "checking" if latest["failed"] else "verifying"
             return
+        if self.parallel:
+            self.event(
+                "system",
+                "Proposal rechecked",
+                "Checked the selected setting against current measurements and the latest configuration.",
+                origin=self.request_cfg,
+                live=self.cfg,
+                candidate=candidate,
+                rank=checks[-1]["rank"],
+            )
         self.fallback = (self.cfg, latest["loss"])
         self.model_trials += 1
         await self.apply(
@@ -504,6 +551,7 @@ class Director:
         sample = dict(
             time=time.time(),
             owner=self.owner,
+            parallel_review=self.parallel and self.pending is not None,
             revision=self.active,
             limits=self.policy["limits"],
             failed=failed,
@@ -524,12 +572,25 @@ class Director:
         self.good = 0 if failed else self.good + 1
         self.bad = self.bad + 1 if failed else 0
         if self.pending:
-            if self.pending.done():
+            if not self.parallel:
+                if self.pending.done():
+                    await self.resolve()
+                return
+            # Only the supervisor writes to Linux. Keep both the normal
+            # two-miss rule and the feedback budget while inference runs.
+            if self.pending.done() and (not failed or self.bad >= 2 or self.exhausted):
+                epoch = self.epoch
                 await self.resolve()
-            return
+                if self.epoch != epoch or self.stopping or self.active != self.revision:
+                    return
+            if not failed and self.good >= 2:
+                self.retire_review(
+                    "Feedback verified the target before the model could intervene."
+                )
         if self.review and self.attempts + self.model_trials < 4:
             await self.consult(True)
-            return
+            if not self.parallel:
+                return
         if not failed:
             if self.good >= 2 and self.health != "stable":
                 self.event(
@@ -583,7 +644,15 @@ class Director:
                 restore, "traditional", "Rollback to the pre-intervention settings."
             )
             return
-        # Both strategies have four corrective experiments, including tested model changes.
+        if (
+            self.parallel
+            and not self.consulted
+            and self.attempts + self.model_trials < 4
+        ):
+            # Launch at the first confirmed miss, before the next feedback
+            # correction. No Linux operation ever runs in the inference task.
+            await self.consult(False)
+        # All strategies have four corrective experiments, including tested model changes.
         # Impossible input ceilings retain the two-step diagnostic budget.
         budget = 2
         if (self.consulted or self.strategy == "traditional") and self.policy["limits"][
@@ -603,6 +672,8 @@ class Director:
         if self.strategy == "hybrid" and not self.consulted:
             await self.consult(False)
             return
+        if self.parallel:
+            self.retire_review("The search ended before the model could intervene.")
         self.exhausted = True
         best = min(
             (t for t in self.trials if t["config"] not in self.rejected),

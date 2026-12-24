@@ -1,5 +1,7 @@
 """Private Kaggle GPU job. Install dependencies only in a disposable Ubuntu runtime."""
 
+import base64
+import hashlib
 import json
 import os
 import shutil
@@ -14,6 +16,7 @@ from pathlib import Path
 
 REV = "1e8c9db747f6cd0da4b50e02cb2b41d7fce722f0"
 ARCHIVE = "11384a5aed5e92d9933b56992c0b23f8a72955621faa2a037af8185728da8bfd"
+BUNDLE = ""
 OLLAMA = "48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99"
 MODEL = "qwen3:14b"
 DIGEST = "bdbd181c33f2ed1b31c972991882db3cf4d192569092138a7d29e973cd9debe8"
@@ -106,11 +109,21 @@ def setup(tmp, home):
     run("dpkg-deb", "-x", next(tmp.glob("postgresql-16*.deb")), pg)
     for binary in ("initdb", "postgres", "pg_ctl"):
         run(pg / "usr/lib/postgresql/16/bin" / binary, "--version")
-    download(
-        f"https://codeload.github.com/nayanananto/forkos/zip/{REV}",
-        tmp / "source.zip",
-        ARCHIVE,
-    )
+    if BUNDLE:
+        data = base64.b64decode(BUNDLE, validate=True)
+        if hashlib.sha256(data).hexdigest() != ARCHIVE:
+            raise RuntimeError("Source checksum mismatch")
+        (tmp / "source.zip").write_bytes(data)
+        write(
+            OUT / "experiment.json",
+            {"revision": REV, "archive_sha256": ARCHIVE, "strategy": "parallel"},
+        )
+    else:
+        download(
+            f"https://codeload.github.com/nayanananto/forkos/zip/{REV}",
+            tmp / "source.zip",
+            ARCHIVE,
+        )
     with zipfile.ZipFile(tmp / "source.zip") as z:
         z.extractall(tmp)
     project = next(d for d in tmp.glob("*-" + REV) if d.is_dir())
@@ -243,6 +256,7 @@ def experiment(tmp, project, py, home, models, reply):
             "PYTHONUNBUFFERED": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
             "FORKOS_LONG_REVIEW": "1",
+            "FORKOS_PARALLEL": "1" if BUNDLE else "0",
             "FORKOS_MODEL_TIMINGS": "results/inference.ndjson",
             "FORKOS_LIVE_LIGHT": "0",
         }

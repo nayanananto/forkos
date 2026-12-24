@@ -1,12 +1,14 @@
 """End-to-end loopback test using real services and local Ollama. No policy fixtures."""
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
 import httpx
 
+PARALLEL = os.getenv("FORKOS_PARALLEL") == "1"
 ROOT = "http://127.0.0.1:8770/api/control"
 client = httpx.Client(timeout=320, trust_env=False)
 out = Path("results")
@@ -83,7 +85,7 @@ def main():
         except httpx.RequestError:
             pass
         time.sleep(1)
-    act("start")
+    act("start", "parallel" if PARALLEL else "hybrid")
     try:
         start = until("balanced", stable, 150)
         first = start["history"][-1]
@@ -171,11 +173,19 @@ def main():
                 e["title"] == name and e["revision"] == version for e in s["events"]
             )
 
+        def finished_review(s):
+            return event(s, "Model returned") or (
+                PARALLEL and event(s, "Review cancelled")
+            )
+
         until(
             "manual review",
-            lambda s: event(s, "LLM intervention") and s["owner"] == "llm",
+            lambda s: (
+                event(s, "LLM intervention")
+                and (s["owner"] == "llm" or s.get("parallel_review"))
+            ),
         )
-        until("proposal returned", lambda s: event(s, "Model returned"), 640)
+        until("review finished", finished_review, 640)
         resolved = until(
             "stretch outcome", lambda s: s["health"] == "limited" or stable(s)
         )
@@ -190,7 +200,7 @@ def main():
             and e["detail"]["automatic"]
             for e in automatic["events"]
         )
-        until("dual target proposal", lambda s: event(s, "Model returned"), 640)
+        until("dual target review finished", finished_review, 640)
         outcome = until("dual target verified", stable)
         assert outcome["history"][-1]["metrics"]["fps"] >= 100
         assert outcome["history"][-1]["metrics"]["p95_ms"] <= 28
@@ -239,7 +249,10 @@ def main():
         # Intentionally infeasible. Trigger the same feedback and escalation as a real conflict.
         test = act("priority", "Prioritize video at 600 fps")
         version = test["revision"]
-        s = until("automatic escalation", lambda s: event(s, "LLM intervention"))
+        s = until(
+            "automatic escalation",
+            lambda s: event(s, "LLM intervention") and event(s, "Settings applied"),
+        )
         assert any(
             e["title"] == "LLM intervention"
             and e["revision"] == version
@@ -252,13 +265,13 @@ def main():
             and e["title"] == "Settings applied"
             for e in s["events"]
         )
-        back = until("model answered", lambda s: event(s, "Model returned"), 640)
+        back = until("infeasible review finished", finished_review, 640)
         assert not stable(back)
         until("unresolved", lambda s: s["health"] == "limited")
         assert (
             sum(
                 h["revision"] == version
-                and h["owner"] == "llm"
+                and (h["owner"] == "llm" or h.get("parallel_review", False))
                 and h["metrics"]["requests"] > 0
                 for h in back["history"]
             )

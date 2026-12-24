@@ -59,19 +59,54 @@ def measurements(records):
             )
         if e["title"] == "Settings applied" and e["source"] == "llm":
             prior = [
-                x["detail"]["proposal"]
+                x["detail"]
                 for x in events
                 if x["revision"] == e["revision"]
                 and x["id"] < e["id"]
                 and x["title"] == "Model returned"
             ]
             require(bool(prior), "No model response")
-            ranked = prior[-1].get("ranked", [prior[-1]])
-            require(
-                e["detail"]["readback"]["config"]
-                in [item["config"] for item in ranked],
-                "No matching model proposal",
-            )
+            reply = prior[-1]
+            ranked = reply["proposal"].get("ranked", [reply["proposal"]])
+            actual = e["detail"]["readback"]["config"]
+            if reply.get("parallel"):
+                snapshot = next(
+                    r["context"]["trials"][-1]
+                    for r in reversed(records)
+                    if r["kind"] == "review"
+                    and r["revision"] == e["revision"]
+                    and r["time"] <= e["time"]
+                )
+                base = reply["origin"]
+                require(base == snapshot["config"], "Incorrect review snapshot")
+                recent = [
+                    s
+                    for s in samples
+                    if s["revision"] == e["revision"] and s["time"] <= e["time"]
+                ][-2:]
+                require(
+                    len(recent) == 2
+                    and all(s["failed"] for s in recent)
+                    and recent[0]["config"] == recent[1]["config"]
+                    and set(recent[1]["failed"]) == set(snapshot["failed"]),
+                    "Stale model application",
+                )
+                live = recent[-1]["config"]
+                change = {k: v for k, v in actual.items() if live[k] != v}
+                require(
+                    len(change) == 1
+                    and any(
+                        {k: v for k, v in item["config"].items() if v != base[k]}
+                        == change
+                        for item in ranked
+                    ),
+                    "Applied a different field or value than the proposal",
+                )
+            else:
+                require(
+                    actual in [item["config"] for item in ranked],
+                    "No matching model proposal",
+                )
     return samples, events
 
 
@@ -108,7 +143,13 @@ def summarize(folder):
     samples, events = record(main)
     details = service_summary(samples, events)
     require(
-        details["answered"] >= 3 and details["errors"] == 0,
+        details["answered"]
+        + sum(
+            e["title"] == "Review cancelled" and e["detail"].get("parallel", False)
+            for e in events
+        )
+        >= 3
+        and details["errors"] == 0,
         "Missing review or API error",
     )
     for title in (
@@ -276,12 +317,37 @@ def summarize(folder):
             and measured["errors"] == x["http_errors"] == 0,
             "Request count mismatch",
         )
+        parallel = any(
+            e["title"] == "LLM intervention" and e["detail"].get("parallel")
+            for e in subset
+        )
+        require(parallel == x.get("parallel", False), "Execution mode mismatch")
+        if parallel:
+            review = next(e for e in subset if e["title"] == "LLM intervention")
+            stop = next(
+                e
+                for e in subset
+                if e["title"] in ("Review cancelled", "Model returned")
+            )
+            require(
+                any(
+                    review["id"] < e["id"] < stop["id"] and e["source"] == "traditional"
+                    for e in changes
+                )
+                and any(row.get("parallel_review") for row in episode_samples),
+                "No concurrent feedback",
+            )
         require(
-            (measured["answered"] > 0) == (x["strategy"] == "hybrid"),
+            (
+                measured["answered"] > 0
+                or (parallel and any(e["title"] == "Review cancelled" for e in subset))
+            )
+            == (x["strategy"] == "hybrid"),
             "Unexpected tuning policy",
         )
         evaluated[x["strategy"]] = {
             **measured,
+            **({"parallel": True} if parallel else {}),
             "seconds": x["seconds"],
             "updates": len(changes) - 1,
             "settings": x["fields_changed"],

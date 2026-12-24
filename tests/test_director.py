@@ -538,3 +538,101 @@ def test_model_timing_separates_phases_and_preserves_missing_values():
     ) == (1, 0.5, 2, 20)
     failed = timing_row("m", "diagnosis", "timeout", {}, 300)
     assert failed["tokens_per_s"] is None and failed["prompt_s"] is None
+
+
+def parallel_director(tmp_path, decision="try"):
+    d = director(tmp_path, decision)
+    d.strategy = "parallel"
+    d.policy = policy("api", {"min_fps": 140})
+    d.cfg = initial(d.policy, "normal")
+    return d
+
+
+def test_parallel_rebases_single_field_and_rolls_back_to_feedback(tmp_path):
+    async def run():
+        d = parallel_director(tmp_path)
+        for _ in range(4):
+            await sample(d)
+        assert [c["pace"] for c in d.applied] == [55, 85]
+        assert len(d.model.calls) == 1 and d.pending and d.owner == "traditional"
+        assert d.model.calls[0]["trials"][-1]["config"]["pace"] == 35
+        last = d.cfg.copy()
+        d.model.gate.set()
+        await asyncio.sleep(0)
+        await sample(d)
+        assert d.cfg == last  # current configuration needs two misses
+        await sample(d)
+        assert d.cfg == dict(last, pace=180) and d.owner == "llm"
+        await sample(d)
+        await sample(d)
+        assert d.cfg == last and d.owner == "traditional"
+        assert d.attempts == 2 and d.model_trials == 1
+
+    asyncio.run(run())
+
+
+def test_parallel_can_finish_before_the_model(tmp_path):
+    async def run():
+        d = parallel_director(tmp_path)
+        d.policy = policy("api", {"min_fps": 50})
+        await sample(d)
+        await sample(d)
+        assert d.pending and d.cfg["pace"] == 55
+        task = d.pending
+        await sample(d, True)
+        await sample(d, True)
+        assert d.health == "stable" and d.pending is None and task.cancelled()
+        assert d.owner == "traditional" and len(d.applied) == 1
+        assert any(e["title"] == "Review cancelled" for e in d.events)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("decision", ["error", "hold", "unsafe"])
+def test_parallel_skips_without_losing_feedback_window(tmp_path, decision):
+    async def run():
+        d = parallel_director(tmp_path, decision)
+        d.model.gate.set()
+        for _ in range(8):
+            await sample(d)
+        assert [c["pace"] for c in d.applied] == [55, 85, 120, 180]
+        assert d.model_trials == 0 and not d.pending
+
+    asyncio.run(run())
+
+
+def test_parallel_availability_does_not_block_or_leak_on_priority_change(tmp_path):
+    async def run():
+        d = parallel_director(tmp_path)
+
+        async def slow():
+            await d.model.gate.wait()
+            return {"ready": True}
+
+        d.model.availability = slow
+        for _ in range(4):
+            await asyncio.wait_for(sample(d), 1)
+        assert d.cfg["pace"] == 85 and d.pending and not d.model.calls
+        d.inject("cpu")
+        d.model.gate.set()
+        await asyncio.sleep(0)
+        assert not d.pending and not d.model.calls
+
+    asyncio.run(run())
+
+
+def test_parallel_cannot_reverse_progress_or_copy_multiple_settings():
+    from forkos.director.review import screen
+
+    base = dict(BASE, pace=35)
+    now = dict(BASE, pace=85, threads=4)
+    ranked = [
+        {"config": dict(base, pace=55)},
+        {"config": dict(base, pace=120, cache=64)},
+        {"config": dict(base, pace=120)},
+    ]
+    picked, checks = screen(
+        ranked, [{"config": now}], policy("video"), "normal", origin=base
+    )
+    assert picked == dict(now, pace=120)
+    assert [bool(x["blocked"]) for x in checks] == [True, True, False]

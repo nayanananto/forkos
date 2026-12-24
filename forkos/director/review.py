@@ -85,7 +85,7 @@ def evidence(policy, trials, previous, docs, choices):
     }
 
 
-def screen(proposals, trials, policy, load, rejected=()):
+def screen(proposals, trials, policy, load, rejected=(), *, origin=None):
     """Check in model order. Never invent a replacement action or reorder the list."""
     checks = []
     selected = None
@@ -94,13 +94,29 @@ def screen(proposals, trials, policy, load, rejected=()):
         cfg = p["config"]
         if not legal(cfg):
             raise ValueError("invalid setting")
-        changed = [k for k in current if cfg[k] != current[k]]
+        base = origin if origin is not None else current
+        changed = [k for k in base if cfg[k] != base[k]]
         reason = None
-        if cfg in rejected or any(t["config"] == cfg for t in trials):
-            reason = "This configuration has already been measured."
-        elif len(changed) != 1 or ("compression" in changed and load != "compression"):
+        if len(changed) != 1 or ("compression" in changed and load != "compression"):
             reason = "Only one active setting can change per trial."
-        elif cfg["pace"] < policy["limits"]["min_fps"]:
+        else:
+            key = changed[0]
+            value = cfg[key]
+            # Apply the model's single field on top of the live snapshot.
+            # Feedback may have reached or passed its proposed level already.
+            levels = SPACE[key]
+            progress = levels.index(current[key]) - levels.index(base[key])
+            remaining = levels.index(value) - levels.index(current[key])
+            if progress and progress * remaining <= 0:
+                reason = (
+                    "This setting is already reached or conflicts with newer feedback."
+                )
+            cfg = {**current, key: value}
+        if reason is None and (
+            cfg in rejected or any(t["config"] == cfg for t in trials)
+        ):
+            reason = "This configuration has already been measured."
+        elif reason is None and cfg["pace"] < policy["limits"]["min_fps"]:
             reason = f"The video input would be capped at {cfg['pace']} fps, below the requested {policy['limits']['min_fps']} fps."
         if not reason:
             selected = cfg
