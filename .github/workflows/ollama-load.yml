@@ -1,0 +1,56 @@
+name: Measure Ollama first load
+on:
+  push:
+    branches: [feature/live-priorities]
+    paths: ['.github/workflows/ollama-load.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [3b, 14b]
+        replicate: [1, 2, 3]
+    env:
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_NO_CLOUD: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Time only the first local model activation after download
+        run: |
+          mkdir results
+          sed '$d' benchmarks/ci/integration.sh > "$RUNNER_TEMP/start.sh"
+          if [[ '${{ matrix.size }}' == 3b ]]; then
+            sed -i -e 's/qwen3:14b/qwen2.5:3b/g' -e 's/bdbd181c33f2ed1b31c972991882db3cf4d192569092138a7d29e973cd9debe8/357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b/g' "$RUNNER_TEMP/start.sh"
+          fi
+          bash "$RUNNER_TEMP/start.sh"
+          lscpu >results/cpu.txt
+          python - <<'PY'
+          import json, time, urllib.request
+          def call(url,body=None):
+              with urllib.request.urlopen("http://127.0.0.1:11434/api/"+url, None if body is None else json.dumps(body).encode(), timeout=300) as reply:
+                  return json.load(reply)
+          assert not call("ps")["models"]
+          model = json.load(open("results/models.json"))["models"][0]
+          body={"model":model["name"],"keep_alive":"30m","options":{"num_ctx":8192}}
+          t=time.perf_counter()
+          response=call("generate",body)
+          elapsed=time.perf_counter()-t
+          assert response["done_reason"]=="load" and any(m["digest"]==model["digest"] for m in call("ps")["models"])
+          row={"model":model["name"],"digest":model["digest"],"first_activation_s":elapsed,"response":response}
+          print(row)
+          with open("results/activation.json","w") as f:
+              json.dump(row,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.size }}-cold-${{ matrix.replicate }}
+          path: results/
+          retention-days: 14
