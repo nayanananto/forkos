@@ -21,11 +21,14 @@ FILES = [
 ]
 
 
-def build(output, contention=False, blind_exports=False):
+def build(output, contention=False, blind_exports=False, extended=False):
+    blind_exports = blind_exports or extended
     rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     files = FILES.copy()
     if blind_exports:
         files.append("benchmarks/blind_exports.py")
+        if extended:
+            files.append("benchmarks/export_check.py")
     elif contention:
         files.append("benchmarks/contention.py")
     source = subprocess.check_output(
@@ -42,6 +45,10 @@ def build(output, contention=False, blind_exports=False):
         if "BLIND_EXPORTS = False" not in script:
             raise ValueError("Commit the blind harness before building")
         script = script.replace("BLIND_EXPORTS = False", "BLIND_EXPORTS = True", 1)
+    if extended:
+        if "EXTENDED = False" not in script:
+            raise ValueError("Commit the replication before building")
+        script = script.replace("EXTENDED = False", "EXTENDED = True", 1)
     if contention or blind_exports:
         if "CONTENTION = False" not in script:
             raise ValueError("Commit the contention harness before building")
@@ -57,5 +64,6 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--contention", action="store_true")
     mode.add_argument("--blind-exports", action="store_true")
+    mode.add_argument("--blind-extended", action="store_true")
     args = parser.parse_args()
-    build(args.output, args.contention, args.blind_exports)
+    build(args.output, args.contention, args.blind_exports, args.blind_extended)

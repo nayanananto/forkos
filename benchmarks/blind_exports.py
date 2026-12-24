@@ -11,7 +11,7 @@ from forkos.director.policy import policy
 from forkos.director.session import Director
 
 SEEDS = (32, 182, 683)
-WINDOWS = 26
+WINDOWS = 44 if os.getenv("FORKOS_LONG_EXPORTS") == "1" else 26
 MODEL = "qwen3:14b"
 GOAL = policy(
     "api", {"min_fps": 28, "max_p95_ms": 125, "max_cpu_pct": 85, "max_pss_mib": 310}

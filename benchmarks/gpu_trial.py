@@ -22,6 +22,7 @@ MODEL = "qwen3:14b"
 DIGEST = "bdbd181c33f2ed1b31c972991882db3cf4d192569092138a7d29e973cd9debe8"
 CONTENTION = False
 BLIND_EXPORTS = False
+EXTENDED = False
 OUT = Path("/kaggle/working")
 API = "http://127.0.0.1:11434/api/"
 
@@ -121,7 +122,9 @@ def setup(tmp, home):
             {
                 "revision": REV,
                 "archive_sha256": ARCHIVE,
-                "strategy": "blind_exports"
+                "strategy": "extended_exports"
+                if EXTENDED
+                else "blind_exports"
                 if BLIND_EXPORTS
                 else "contention"
                 if CONTENTION
@@ -255,6 +258,26 @@ def experiment(tmp, project, py, home, models, reply):
         "extra_groups": [],
         "start_new_session": True,
     }
+    if EXTENDED:
+        note("Warming generation without any task data")
+        probe = get_json(
+            "generate",
+            {
+                "model": MODEL,
+                "prompt": "Reply with OK.",
+                "stream": False,
+                "think": False,
+                "keep_alive": "30m",
+                "options": {
+                    "num_ctx": 4096,
+                    "num_thread": 4,
+                    "num_predict": 4,
+                    "temperature": 0,
+                },
+            },
+        )
+        write(OUT / "generation-probe.json", probe)
+        check_gpu(OUT / "warmed-device.json")
     for n in (1, 2, 3):
         note(f"Starting repeat {n}")
         folder = tmp / f"run-{n}"
@@ -283,6 +306,8 @@ def experiment(tmp, project, py, home, models, reply):
         write(result / "warmup.json", reply)
         if CONTENTION:
             env["FORKOS_BENCHMARK_RESIDENT"] = "1"
+            if EXTENDED:
+                env["FORKOS_LONG_EXPORTS"] = "1"
             try:
                 module = (
                     "benchmarks.blind_exports"
@@ -291,6 +316,9 @@ def experiment(tmp, project, py, home, models, reply):
                 )
                 run(py, "-m", module, str(n), timeout=990, **args)
                 check_gpu(result / "device_after.json")
+                if EXTENDED and n == 3:
+                    note("Blind sessions ended. Checking one factor without inference")
+                    run(py, "-m", "benchmarks.export_check", timeout=210, **args)
             finally:
                 shutil.copytree(result, OUT / f"live-{n}")
             continue
