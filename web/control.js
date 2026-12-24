@@ -204,11 +204,17 @@ function outcome(s){
   if(proposal?.detail.seconds!=null)meta.push(fmt(reviewEvents.reduce((v,e)=>v+(e.detail.seconds||0),0))+" s review");
   if(blocked.length)meta.push(blocked.length+" screened");
   const plan=proposal?.detail.proposal;
+  if(plan?.review?.assessments){
+    const entries=Object.entries(plan.review.assessments);
+    info+=" Scores from separate calls. "+entries.map(([key,estimate])=>key+" scored "+estimate.score).join(", ")+".";
+    if(plan.action==="hold")info+=" No unique positive score.";
+  }
   if(plan?.hypotheses && plan.prediction && plan.action!=="hold"){
     const pred=plan.prediction;
     const metric=pred.metric.replaceAll("_"," ");
     const claim=plan.hypotheses[pred.hypothesis];
-    info+=" "+claim+" Predicted "+metric+" would "+pred.direction+".";
+    const estimate=plan.review?.assessments?.[plan.action];
+    info+=estimate?" Predicted "+metric+" after the change was "+estimate.expected_value+".":" "+claim+" Predicted "+metric+" would "+pred.direction+".";
     const test=s.experiments?.find(t=>t.epoch===applied?.detail.readback?.epoch);
     if(test){
       info+=" Measured "+test.before+" → "+test.after.join(", ")+".";
@@ -264,7 +270,7 @@ function render(s){
     verifying:"Measuring the effect of the latest settings before accepting them."
   };
   if(status==="offline"&&selectedMode==="parallel")hint.offline="After two misses, feedback keeps tuning while the LLM reviews the same workload.";
-  if(status==="offline"&&selectedMode==="hypothesis")hint.offline="After two unsuccessful adjustments, the model compares two hypotheses, tests one change and uses the measured outcome on retry.";
+  if(status==="offline"&&selectedMode==="hypothesis")hint.offline="After two unsuccessful adjustments, the model scores two hypotheses in separate calls. A unique positive winner can be tested. Retries use measured outcomes.";
   if(status==="offline"&&selectedMode==="adaptive")hint.offline="Feedback chooses a feasible input cap and adjusts threads and database concurrency from measurements.";
   if(status==="offline"&&selectedMode==="adaptive_parallel")hint.offline="Adaptive feedback keeps tuning while the LLM reviews measurements after two misses.";
   if(status==="limited"&&feedbackOnly(selectedMode))hint.limited="Targets remain unmet. Adjust a limit or the workload.";

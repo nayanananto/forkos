@@ -18,6 +18,14 @@ button{padding:8px 12px;border-radius:7px;border:1px solid var(--rule);font:600 
 #trials{display:grid;gap:12px;overflow-wrap:anywhere}
 .candidate{border:1px solid var(--rule);border-radius:8px;padding:10px 13px;background:white;margin:8px 0;color:var(--sub);font-size:14px}
 .candidate b{color:var(--ink)}.candidate.picked{border-color:#7193ed;background:#f0f5ff}.candidate.picked b{color:#2346a9}
+#countercheck .scroll{overflow:auto}#countercheck table{width:100%;border-spacing:0;font-size:14px;margin:10px 0}
+#countercheck th,#countercheck td{padding:10px 9px;white-space:nowrap;text-align:left;border-bottom:1px solid var(--rule)}
+#countercheck th{color:var(--sub);font-size:12px;background:#f6f8fc}
+#countercheck .miss{color:var(--base);background:#fff5e8}
+#countercheck .good{color:var(--model);font-weight:650}
+#countercheck h3{font-size:16px;margin:17px 0 5px}
+.candidate .score{float:right;font-weight:700;color:var(--blue);margin-left:6px}
+.candidate div{margin-top:3px}
 #orders table{width:100%;border-collapse:collapse;font-size:14px;margin:14px 0}
 #orders th,#orders td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--rule);white-space:nowrap}
 #orders th{color:var(--sub);font-size:12px;background:#f6f8fc}
@@ -47,6 +55,12 @@ summary{cursor:pointer;color:var(--blue);font-weight:600}details{margin-top:14px
 <p><small>Each point is a complete sample. Elapsed time includes service startup. The dashed line marks the 310 MiB limit. The service targets are at least 28 FPS, API p95 up to 125 ms, CPU up to 85% and zero errors.</small></p>
 </section>
 <section><h2 id="decision"></h2><p id="sub"></p><div id="trials"></div><ol id="trace"></ol><details id="transcript"><summary>Inspect the exact model inputs and structured outputs</summary><pre></pre></details></section>
+<section id="countercheck" hidden>
+<h2>Does the choice survive a change of order?</h2>
+<p>Qwen evaluated one proposal per call. A and B are the original evaluation order. We repeated both evaluations in reverse, holding all measurements fixed. Each row uses four fresh model calls. These replays made no Linux changes.</p>
+<div id="checks"></div>
+<small>Each score is the estimated chance of meeting all limits minus the estimated risk of a new violation, in percentage points. Ties and nonpositive scores produce a hold. Model estimates may be wrong.</small>
+</section>
 <section id="orders" hidden>
 <h2>What happens when the same options change places?</h2>
 <p>Each decision was replayed four times using the same Qwen model, readings and instructions. Only the order of the two proposals or the order of allowed answers in the JSON schema changed. No settings were applied during these checks.</p>
@@ -62,6 +76,33 @@ const [data,prompts]=/*DATA*/;
 const $=id=>document.getElementById(id), names=['Adaptive','Adaptive + Qwen'],colors=['#b4521d','#08766d'];
 let which=0,arms=[];
 $('scrub').max=data.windows;$('scrub').value=data.windows;
+if(data.pointwise){
+ $('countercheck').hidden=false;
+ const checks=data.pointwise;
+ const intro=$('orderIntro');intro.hidden=false;
+ intro.textContent='The order check reproduced the same choice in '+checks.live.consistent+' of '+checks.live.total+' live decision pairs. ';
+ const anchor=document.createElement('a');anchor.href='#countercheck';anchor.textContent='Compare both orders';intro.append(anchor);
+ for(const group of ['live','prior']){
+   const g=checks[group];if(!g)continue;
+   const label=group==='live'?'Current decisions':'Earlier decision inputs';
+   const title=document.createElement('h3');title.textContent=label+' / '+g.consistent+' of '+g.total+' unchanged';$('checks').append(title);
+   const note=document.createElement('p');
+   note.textContent=g.consistent_actions+' matching actions, '+g.consistent_holds+' matching holds. Both scores matched in '+g.identical_scores+' of '+g.total+' pairs.';
+   $('checks').append(note);
+   const div=document.createElement('div');div.className='scroll';
+   div.innerHTML='<table><thead><tr><th>Case</th><th>A</th><th>B</th><th>A then B</th><th>B then A</th><th>Choice</th></tr></thead><tbody></tbody></table>';
+   for(const r of g.rows){
+     const tr=document.createElement('tr');
+     for(const v of [r.case,r.a,r.b,r.ab,r.ba,r.same?'Same':'Changed']){
+       const td=document.createElement('td');td.textContent=v;tr.append(td);
+     }
+     tr.lastChild.className=r.same?'good':'miss';
+     tr.title='Scores for A and B in the first pass were '+r.estimates_ab[r.a].score+' and '+r.estimates_ab[r.b].score+'. Reversed, the scores for A and B were '+r.estimates_ba[r.a].score+' and '+r.estimates_ba[r.b].score+'.';
+     div.querySelector('tbody').append(tr);
+   }
+   $('checks').append(div);
+ }
+}
 if(data.order_check){
  const report=data.order_check, n=report.rows.length;
  $('orders').hidden=false;
@@ -124,9 +165,13 @@ function paint(){
 function showTests(messages,a){
  const section=$('trials');section.replaceChildren();
  const outcomes=[...(a.experiments||[])];
+ const scores=data.pointwise?[...(a.decisions||[])]:[];
  for(const [index,m] of messages.entries()){
    const fresh=!!m.input?.candidates;
-   const diag=fresh?messages[index-1]?.output:m.input?.hypotheses, choice=m.output;
+   const single=!!m.input?.experiment;
+   if(single&&!messages[index-1]?.input?.experiment)continue;
+   const diag=single?messages[index-2]?.output:fresh?messages[index-1]?.output:m.input?.hypotheses;
+   const choice=single?scores.shift():m.output;
    if(!diag||!choice)continue;
    const box=document.createElement('article');
    function add(tag,value){
@@ -139,7 +184,21 @@ function showTests(messages,a){
    const metricName=key=>({pss_mib:'memory (MiB)',cpu_pct:'CPU (%)',fps:'FPS',p95_ms:'API p95 (ms)',errors:'request errors'}[key]||key);
    const serviceName=key=>({api:'API',postgres:'PostgreSQL',video:'Video'}[key]||key);
    add('b', (retry?'Revised hypotheses':'Competing hypotheses')+(structured?'':' · '+diag.service));
-   if(fresh){
+   if(single){
+     add('p','Qwen scored each change in isolation. The supervisor compares the two scores and holds if there is no unique positive result.');
+     for(const [name,v] of Object.entries(choice.assessments)){
+       const line=document.createElement('div');
+       line.className='candidate'+(name===choice.action?' picked':'');
+       const score=document.createElement('span');score.className='score';score.textContent='Score '+v.score;
+       const title=document.createElement('b');
+       title.textContent=serviceName(v.service)+' / '+name+(name===choice.action?' (selected)':'');
+       const detail=document.createElement('div');
+       detail.textContent='All limits met '+v.all_pass_pct+'% / New violation '+v.new_violation_pct+'% / Confidence '+v.confidence_pct+'%';
+       const forecast=document.createElement('div');
+       forecast.textContent='Predicted '+metricName(diag.metric)+' after the change was '+v.expected_value+'.';
+       line.append(score,title,detail,forecast);box.append(line);
+     }
+   }else if(fresh){
      add('p','Qwen identified '+serviceName(choice.driver)+' as the likely contributor. It said '+metricName(diag.metric)+' should '+choice.required_direction+'.');
      for(const [i,option] of m.input.candidates.entries()){
        const line=document.createElement('div');
@@ -165,7 +224,7 @@ function showTests(messages,a){
    }
    const i=outcomes.findIndex(x=>x.action===choice.action);
    const test=i>=0?outcomes.splice(i,1)[0]:null;
-   if(choice.action==='hold')add('p','Qwen chose to hold the current settings.');
+   if(choice.action==='hold')add('p',single?'Held the current settings because neither score was a unique positive winner.':'Qwen chose to hold the current settings.');
    else {
      const metric=metricName(choice.metric||diag.metric);
      const direction=structured?(choice.action===diag.binding_control?diag.direction:diag.alternative_direction):choice.direction;
@@ -181,7 +240,7 @@ function showTests(messages,a){
        const result=test.all_limits_met?'Both checks passed':'Targets still missed';
        const measured=add('strong',result+' · '+metric+' went from '+test.before+' to '+test.after.join(' and ')+'.');
        if(!test.all_limits_met)measured.style.color='var(--base)';
-       add('p',(test.direction_matched?'Prediction matched. ':'Prediction missed. ')+'Mean change '+(test.mean_change>0?'+':'')+test.mean_change+'.');
+       add('p',(test.direction_matched?'Direction matched. ':'Direction missed. ')+'Mean change '+(test.mean_change>0?'+':'')+test.mean_change+'.');
        const row=add('div','');
        for(const win of [test.before_seq,...test.after_seq]){
          const b=add('button',(win===test.before_seq?'Before':'After')+' · '+win);

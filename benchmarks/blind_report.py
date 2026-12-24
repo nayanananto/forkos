@@ -29,9 +29,13 @@ DEFAULT_WINDOWS = 26
 SEEDS = (32, 182, 683)
 
 
-def audit_prompts(rows, calls, hypotheses=False, structured=False, selection=False):
+def audit_prompts(
+    rows, calls, hypotheses=False, structured=False, selection=False, pointwise=False
+):
     hashes = SYSTEM
-    if selection:
+    if pointwise:
+        from .hypothesis_audit import POINTWISE as hashes
+    elif selection:
         from .hypothesis_audit import SELECTION as hashes
     elif structured:
         from .hypothesis_audit import STRUCTURED as hashes
@@ -71,7 +75,7 @@ def audit_prompts(rows, calls, hypotheses=False, structured=False, selection=Fal
                         "current",
                         "earlier_readings",
                         "completed_tests",
-                        "candidates",
+                        "experiment" if pointwise else "candidates",
                     },
                     "Unexpected review inputs",
                 )
@@ -199,7 +203,15 @@ def sustained_miss(samples):
     )
 
 
-def arm_report(root, label, limit, assisted="escalate", structured=False, reverse=None):
+def arm_report(
+    root,
+    label,
+    limit,
+    assisted="escalate",
+    structured=False,
+    reverse=None,
+    pointwise=False,
+):
     folder = root / label
     (file,) = folder.glob("*.jsonl")
     rows = ndjson(file)
@@ -232,14 +244,18 @@ def arm_report(root, label, limit, assisted="escalate", structured=False, revers
     timing = folder / "inference.ndjson"
     calls = ndjson(timing) if timing.exists() else []
     messages = audit_prompts(
-        rows, calls, arm == "hypothesis", structured, reverse is not None
+        rows, calls, arm == "hypothesis", structured, reverse is not None, pointwise
     )
     extra = {}
     if arm == "hypothesis":
         from .hypothesis_audit import audit_learning
 
-        extra["experiments"] = audit_learning(rows, structured, reverse)
-        if reverse is not None:
+        extra["experiments"] = audit_learning(rows, structured, reverse, pointwise)
+        if pointwise:
+            from .point_report import completed
+
+            extra["decisions"] = [selection for _, selection in completed(messages)]
+        elif reverse is not None:
             from .hypothesis_audit import decisions
 
             extra["decisions"] = decisions(messages)
@@ -257,6 +273,16 @@ def arm_report(root, label, limit, assisted="escalate", structured=False, revers
         require(len(changes) == 1, "Multi-field intervention")
         key, delta = next(iter(changes.items()))
         option = ("input_ceiling_fps" if key == "pace" else key) + "=" + str(delta[1])
+        if pointwise:
+            proposal = next(
+                e["detail"]["proposal"]
+                for e in reversed(events)
+                if e["title"] == "Model returned" and e["id"] < action["id"]
+            )
+            require(
+                proposal["action"] == option, "Linux applied a different experiment"
+            )
+            continue
         previous = next(
             r
             for r in reversed(rows)
@@ -471,12 +497,14 @@ def analyze(root):
             "hypotheses",
             "structured_hypotheses",
             "independent_selection",
+            "pointwise",
         )
         and act["model"] == MODEL
         and act["digest"] == DIGEST,
         "Different experiment",
     )
-    selection = manifest["strategy"] == "independent_selection"
+    pointwise = manifest["strategy"] == "pointwise"
+    selection = pointwise or manifest["strategy"] == "independent_selection"
     structured = selection or manifest["strategy"] == "structured_hypotheses"
     hypotheses = structured or manifest["strategy"] == "hypotheses"
     assisted = "hypothesis" if hypotheses else "escalate"
@@ -529,6 +557,7 @@ def analyze(root):
                 assisted,
                 structured,
                 (n == 2) if selection else None,
+                pointwise,
             )
             conversations[f"{n}-{label}"] = prompts
             calls.extend({**x, "round": n, "arm": label} for x in measured)
@@ -576,8 +605,12 @@ def analyze(root):
     )
 
 
-def export(root, dest, order_check=None):
+def export(root, dest, order_check=None, frozen_reviews=None):
     result, prompts, calls = analyze(root)
+    if result["manifest"]["strategy"] == "pointwise":
+        from .point_report import audit as audit_pointwise
+
+        result["pointwise"] = audit_pointwise(root, prompts, frozen_reviews)
     if order_check:
         from .order_report import audit
 
@@ -613,8 +646,11 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--order-check", type=Path)
+    parser.add_argument("--frozen-reviews", type=Path)
     args = parser.parse_args()
-    result = export(args.source, args.destination, args.order_check)
+    result = export(
+        args.source, args.destination, args.order_check, args.frozen_reviews
+    )
     print(
         {
             k: v

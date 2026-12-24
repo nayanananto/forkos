@@ -194,7 +194,7 @@ def decisions(messages):
     return results
 
 
-def audit_learning(rows, structured=False, reverse=None):
+def audit_learning(rows, structured=False, reverse=None, pointwise=False):
     samples, incident, experiments, completed, screened = [], [], [], [], []
     stable = False
     active = None
@@ -203,6 +203,7 @@ def audit_learning(rows, structured=False, reverse=None):
     action = None
     cores = None
     review = None
+    estimates = []
     for row in rows:
         kind = row["kind"]
         if kind == "measurement":
@@ -222,9 +223,21 @@ def audit_learning(rows, structured=False, reverse=None):
                 screened = []
             elif title == "Proposal screened out":
                 screened.append({"action": d["action"], "reason": d["blocked"]})
+            elif title == "Model returned" and pointwise:
+                require(
+                    action
+                    and d["proposal"]["review"] == action
+                    and d["proposal"]["action"] == action["action"]
+                    and d["proposal"]["diagnosis"] == diagnosis,
+                    "Live selection does not match model estimates",
+                )
             elif title == "Settings applied" and e["source"] == "llm":
                 require(active is None and action and diagnosis, "Missing prediction")
-                if reverse is not None:
+                if pointwise:
+                    from .point_report import prediction
+
+                    reply, claims = prediction(diagnosis, action)
+                elif reverse is not None:
                     reply, claims = reviewed_prediction(diagnosis, action, review)
                 elif structured:
                     reply, claims = selected_prediction(diagnosis, action)
@@ -241,6 +254,7 @@ def audit_learning(rows, structured=False, reverse=None):
                 row["context"], incident, samples, experiments, cores, screened
             )
             diagnosis = action = None
+            estimates = []
         elif kind == "model_input":
             props = row["schema"]["properties"]
             first = "binding_control" in props
@@ -250,6 +264,11 @@ def audit_learning(rows, structured=False, reverse=None):
 
                 require(diagnosis is not None, "Missing first-stage model output")
                 expected = review = comparison(prompt, diagnosis, reverse)
+                if pointwise:
+                    from .point_report import check_request
+
+                    check_request(row, review, len(estimates))
+                    continue
                 require(
                     row["schema"]["properties"] == review_fields(review),
                     "Invalid selection schema",
@@ -303,6 +322,12 @@ def audit_learning(rows, structured=False, reverse=None):
         elif kind == "model_output":
             if diagnosis is None:
                 diagnosis = row["result"]
+            elif pointwise:
+                from .point_report import audit_pair, inputs
+
+                estimates.append(row["result"])
+                if len(estimates) == 2:
+                    action = audit_pair(inputs(review), estimates)
             else:
                 action = row["result"]
         elif kind == "experiment":

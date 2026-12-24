@@ -466,3 +466,47 @@ def test_invalid_single_estimate_fails_closed(name, value):
     response[name] = value
     with pytest.raises(ValueError):
         score(response)
+
+
+def test_replay_audit_distinguishes_actions_and_holds():
+    import io
+
+    from benchmarks.point_probe import probe
+    from benchmarks.point_report import verify_replays
+
+    class Fake:
+        async def complete(self, system, context, schema):
+            passes = 50
+            if context["experiment"]["action"] == "v=3":
+                passes = 80
+            return {
+                "expected_value": 5,
+                "all_pass_pct": passes,
+                "new_violation_pct": 10,
+                "confidence_pct": 68,
+            }
+
+    def pair(b):
+        return [
+            {
+                "metric": "z",
+                "current": {"measured": {"z": 5}},
+                "experiment": {"service": "s", "action": name},
+            }
+            for name in ("u=1", b)
+        ]
+
+    requests = [pair("v=1"), pair("v=3")]
+    out = io.StringIO()
+    asyncio.run(probe(Fake(), {"prior": requests}, out))
+    records = list(map(json.loads, out.getvalue().splitlines()))
+    audit = verify_replays([(p, None) for p in requests], records)
+    assert audit["consistent"] == 2
+    assert audit["consistent_holds"] == audit["consistent_actions"] == 1
+    records[0]["action"] = "v=1"
+    with pytest.raises(ValueError, match="winner"):
+        verify_replays([(p, None) for p in requests], records)
+    records[0]["action"] = "hold"
+    records[0]["input_sha256"] = "unknown"
+    with pytest.raises(ValueError, match="mismatch"):
+        verify_replays([(p, None) for p in requests], records)
