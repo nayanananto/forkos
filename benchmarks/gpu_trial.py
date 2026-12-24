@@ -206,7 +206,12 @@ def prepare_model(ollama, env):
         raise RuntimeError("Unexpected preloaded model")
     start = time.perf_counter()
     reply = get_json(
-        "generate", {"model": MODEL, "keep_alive": "30m", "options": {"num_ctx": 8192}}
+        "generate",
+        {
+            "model": MODEL,
+            "keep_alive": "30m",
+            "options": {"num_ctx": 4096 if CONTENTION else 8192},
+        },
     )
     elapsed = time.perf_counter() - start
     write(
@@ -226,7 +231,9 @@ def prepare_model(ollama, env):
 def check_gpu(path):
     data = get_json("ps")
     write(path, data)
-    item = next(m for m in data["models"] if m["digest"] == DIGEST)
+    item = next((m for m in data["models"] if m["digest"] == DIGEST), None)
+    if item is None:
+        raise RuntimeError("Qwen unloaded during benchmark")
     note(f"GPU model bytes {item['size_vram']} of {item['size']}")
     if item["size_vram"] <= 0 or item["size_vram"] < item["size"] * 0.95:
         raise RuntimeError("GPU offload below 95 percent")
@@ -270,6 +277,7 @@ def experiment(tmp, project, py, home, models, reply):
         write(result / "models.json", models)
         write(result / "warmup.json", reply)
         if CONTENTION:
+            env["FORKOS_BENCHMARK_RESIDENT"] = "1"
             try:
                 run(py, "-m", "benchmarks.contention", str(n), timeout=990, **args)
                 check_gpu(result / "device_after.json")

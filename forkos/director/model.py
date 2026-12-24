@@ -126,7 +126,10 @@ class LocalModel:
             "model": self.name,
             "stream": False,
             "format": schema,
-            "keep_alive": "30s" if self.name == "qwen2.5:0.5b" else "2m",
+            # A feedback-only arm may go more than two minutes without inference.
+            "keep_alive": "30m"
+            if os.getenv("FORKOS_BENCHMARK_RESIDENT") == "1"
+            else ("30s" if self.name == "qwen2.5:0.5b" else "2m"),
             "options": {
                 "temperature": 0,
                 "num_predict": 200,
