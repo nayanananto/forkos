@@ -21,13 +21,16 @@ FILES = [
 ]
 
 
-def build(output, contention=False, blind_exports=False, extended=False):
+def build(
+    output, contention=False, blind_exports=False, extended=False, hypotheses=False
+):
+    extended = extended or hypotheses
     blind_exports = blind_exports or extended
     rev = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     files = FILES.copy()
     if blind_exports:
         files.append("benchmarks/blind_exports.py")
-        if extended:
+        if extended and not hypotheses:
             files.append("benchmarks/export_check.py")
     elif contention:
         files.append("benchmarks/contention.py")
@@ -49,6 +52,10 @@ def build(output, contention=False, blind_exports=False, extended=False):
         if "EXTENDED = False" not in script:
             raise ValueError("Commit the replication before building")
         script = script.replace("EXTENDED = False", "EXTENDED = True", 1)
+    if hypotheses:
+        if "HYPOTHESES = False" not in script:
+            raise ValueError("Commit the hypothesis harness before building")
+        script = script.replace("HYPOTHESES = False", "HYPOTHESES = True", 1)
     if contention or blind_exports:
         if "CONTENTION = False" not in script:
             raise ValueError("Commit the contention harness before building")
@@ -65,5 +72,12 @@ if __name__ == "__main__":
     mode.add_argument("--contention", action="store_true")
     mode.add_argument("--blind-exports", action="store_true")
     mode.add_argument("--blind-extended", action="store_true")
+    mode.add_argument("--hypotheses", action="store_true")
     args = parser.parse_args()
-    build(args.output, args.contention, args.blind_exports, args.blind_extended)
+    build(
+        args.output,
+        args.contention,
+        args.blind_exports,
+        args.blind_extended,
+        args.hypotheses,
+    )

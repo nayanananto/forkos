@@ -23,6 +23,7 @@ DIGEST = "bdbd181c33f2ed1b31c972991882db3cf4d192569092138a7d29e973cd9debe8"
 CONTENTION = False
 BLIND_EXPORTS = False
 EXTENDED = False
+HYPOTHESES = False
 OUT = Path("/kaggle/working")
 API = "http://127.0.0.1:11434/api/"
 
@@ -122,7 +123,9 @@ def setup(tmp, home):
             {
                 "revision": REV,
                 "archive_sha256": ARCHIVE,
-                "strategy": "extended_exports"
+                "strategy": "hypotheses"
+                if HYPOTHESES
+                else "extended_exports"
                 if EXTENDED
                 else "blind_exports"
                 if BLIND_EXPORTS
@@ -306,6 +309,8 @@ def experiment(tmp, project, py, home, models, reply):
         write(result / "warmup.json", reply)
         if CONTENTION:
             env["FORKOS_BENCHMARK_RESIDENT"] = "1"
+            if HYPOTHESES:
+                env["FORKOS_HYPOTHESES"] = "1"
             if EXTENDED:
                 env["FORKOS_LONG_EXPORTS"] = "1"
             try:
@@ -316,7 +321,7 @@ def experiment(tmp, project, py, home, models, reply):
                 )
                 run(py, "-m", module, str(n), timeout=990, **args)
                 check_gpu(result / "device_after.json")
-                if EXTENDED and n == 3:
+                if EXTENDED and not HYPOTHESES and n == 3:
                     note("Blind sessions ended. Checking one factor without inference")
                     run(py, "-m", "benchmarks.export_check", timeout=210, **args)
             finally:

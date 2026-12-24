@@ -19,40 +19,41 @@ def options(trials, load):
     return choices
 
 
+def summarize(t):
+    metrics = t.get("metrics", {})
+    return {
+        "settings": {LABELS[k]: v for k, v in t["config"].items()},
+        "measured": {
+            k: round(metrics[k], 2) if isinstance(metrics[k], float) else metrics[k]
+            for k in (
+                "fps",
+                "p95_ms",
+                "cpu_pct",
+                "pss_mib",
+                "errors",
+                "sql_ms",
+                "rps",
+                *(
+                    (
+                        "service_pss_mib",
+                        "by_cpu",
+                        "requests",
+                        "queries",
+                        "hits",
+                        "entries",
+                        "response_bytes",
+                    )
+                    if "service_pss_mib" in metrics
+                    else ()
+                ),
+            )
+            if k in metrics
+        },
+    }
+
+
 def evidence(policy, trials, previous, docs, choices):
     """Preserve units and control semantics. Prior episodes have their own goals."""
-
-    def summarize(t):
-        metrics = t.get("metrics", {})
-        return {
-            "settings": {LABELS[k]: v for k, v in t["config"].items()},
-            "measured": {
-                k: round(metrics[k], 2) if isinstance(metrics[k], float) else metrics[k]
-                for k in (
-                    "fps",
-                    "p95_ms",
-                    "cpu_pct",
-                    "pss_mib",
-                    "errors",
-                    "sql_ms",
-                    "rps",
-                    *(
-                        (
-                            "service_pss_mib",
-                            "by_cpu",
-                            "requests",
-                            "queries",
-                            "hits",
-                            "entries",
-                            "response_bytes",
-                        )
-                        if "service_pss_mib" in metrics
-                        else ()
-                    ),
-                )
-                if k in metrics
-            },
-        }
 
     load = docs.get("load", "normal")
     current = trials[-1]

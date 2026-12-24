@@ -15,6 +15,7 @@ import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from . import hypotheses
 from .adaptive import adaptive_config
 from .controls import BASE, GZIP_LOADS, LOADS, SPACE, legal
 from .feedback import assess, next_config, reason
@@ -29,6 +30,7 @@ STRATEGIES = (
     "adaptive",
     "adaptive_parallel",
     "escalate",
+    "hypothesis",
 )
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -167,7 +169,12 @@ class Director:
 
     @property
     def adaptive(self):
-        return self.strategy in ("adaptive", "adaptive_parallel", "escalate")
+        return self.strategy in (
+            "adaptive",
+            "adaptive_parallel",
+            "escalate",
+            "hypothesis",
+        )
 
     def start(self, strategy="hybrid"):
         if strategy not in STRATEGIES:
@@ -311,7 +318,26 @@ class Director:
             tuple(sorted(self.policy["limits"].items())),
         )
 
+    def reset_experiments(self):
+        self.experiments = []
+        self.active_test = None
+        self.incident_samples = deque(maxlen=5)
+
+    def finish_experiment(self):
+        if self.active_test is None:
+            return
+        readings = list(self.incident_samples)[-2:]
+        if len(readings) != 2 or any(
+            r["epoch"] != self.active_test["epoch"] for r in readings
+        ):
+            raise RuntimeError("trial measurements do not match the applied setting")
+        result = hypotheses.compare(self.active_test, readings)
+        self.experiments.append(result)
+        self.record("experiment", experiment=result)
+        self.active_test = None
+
     def fresh(self):
+        self.reset_experiments()
         self.trials = []
         self.attempts = 0
         self.model_trials = 0
@@ -398,6 +424,11 @@ class Director:
             ],
             "docs": {**self.docs, "load": self.mode, "screening": self.screening},
         }
+        if self.strategy == "hypothesis":
+            context["docs"].update(
+                preceding_windows=hypotheses.recent(self.incident_samples),
+                experiments=list(self.experiments[-2:]),
+            )
         self.record("review", context=context)
         self.request_cfg = self.cfg.copy()
         self.request_misses = set(self.trials[-1]["failed"])
@@ -408,6 +439,8 @@ class Director:
                 state = await self.model.availability()
                 if not state["ready"]:
                     raise RuntimeError("Model unavailable")
+            if self.strategy == "hypothesis":
+                return await hypotheses.propose(self.model, **context)
             return await self.model.plan(**context)
 
         self.pending = asyncio.create_task(predict())
@@ -560,6 +593,9 @@ class Director:
             f"Testing model choice {checks[-1]['rank']} · {checks[-1]['action']}.",
         )
 
+        if self.strategy == "hypothesis" and self.request_rev == self.revision:
+            self.active_test = hypotheses.begin(result, self.history[-1], self.epoch)
+
     async def tick(self, row):
         if (
             row["epoch"] != self.epoch
@@ -585,6 +621,9 @@ class Director:
         # A new drift episode must not inherit scores from before the drift.
         if failed and self.health == "stable":
             self.trials = []
+            self.reset_experiments()
+        if self.strategy == "hypothesis":
+            self.incident_samples.append(sample)
         # Keep distinct experiments while sampling during slow model calls.
         if self.trials and self.trials[-1]["config"] == self.cfg:
             self.trials[-1] = trial
@@ -614,6 +653,7 @@ class Director:
                 return
         if not failed:
             if self.good >= 2 and self.health != "stable":
+                self.finish_experiment()
                 self.event(
                     self.owner,
                     "Verified",
@@ -650,11 +690,12 @@ class Director:
             return
         self.profiles.pop(self.key(), None)
         if self.fallback:
+            self.finish_experiment()
             restore, previous = self.fallback
             self.fallback = None
             self.memory.append({**trial, "policy": self.policy, "load": self.mode})
             self.rejected.append(self.cfg)
-            if self.strategy == "escalate" and self.model_trials < 2:
+            if self.strategy in ("escalate", "hypothesis") and self.model_trials < 2:
                 self.consulted = False
             self.event(
                 "llm",
@@ -708,7 +749,7 @@ class Director:
                 )
                 return
         if (
-            self.strategy in ("hybrid", "escalate")
+            self.strategy in ("hybrid", "escalate", "hypothesis")
             and not self.consulted
             and self.attempts + self.model_trials < 4
         ):

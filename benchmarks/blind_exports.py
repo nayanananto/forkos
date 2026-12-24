@@ -49,10 +49,11 @@ class FixedSession(Director):
 
 async def run(repeat):
     seed = SEEDS[repeat - 1]
-    arms = [("adaptive", seed), ("escalate", seed)]
+    assisted = "hypothesis" if os.getenv("FORKOS_HYPOTHESES") == "1" else "escalate"
+    arms = [("adaptive", seed), (assisted, seed)]
     if repeat == 2:
         arms.reverse()
-        arms.append(("escalate", 0))
+        arms.append((assisted, 0))
     root = Path("results")
     (root / "protocol.json").write_text(
         json.dumps(

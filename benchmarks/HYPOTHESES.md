@@ -1,0 +1,14 @@
+# Competing hypotheses on the extended blind workload
+
+This is a follow-up on a known benchmark. The experimenter knows the previous outcome. The inference endpoint receives neither the scenario nor earlier runs. The new decision procedure is generic and includes no service-specific recommendations.
+
+## Protocol fixed before the run
+
+- Repeat the extended protocol in BLIND.md on one fresh private Kaggle VM. Use the same model digest, neutral generation warmup, limits, worker, application code, adaptive controller and starting configuration. Retain 44 full windows per arm, paired streams 32, 182 and 683, reversed order in pair 2 and the healthy stream 0 after pair 2. Do not run the earlier investigator intervention or include its code.
+- Start fresh each session. Allow four corrective experiments per incident. Escalate after two unsuccessful adaptive corrections. The conventional arm retains all four corrections. Continue sampling through inference and keep the same two-pass verification and two-miss rollback rules. Keep all failures, holds and timeouts.
+- Both planner calls see the existing reference and observations plus up to four preceding windows of the same measurement fields. The model proposes two falsifiable explanations, then selects a test and a signed prediction. Every untried single-field action and hold remains available before safety screening. Never rank or prescribe actions on behalf of the model.
+- Compare the prediction with the mean of the two decisive post-change windows relative to the last pre-change window. A matching direction alone does not establish causality or success. On failure return the claim, prediction, action, measured change and remaining violations to the next review. No model weights, prompts or thresholds change during the run.
+- Primary outcome is a paired rescue as defined in BLIND.md. Require two sustained failures after adaptive corrections in the assisted arm, an applied model change and all five limits met in each of the final five windows while the baseline fails the final-five test. Report the healthy control separately. Report first-attempt and retry outcomes separately. A first-attempt success provides no direct evidence of learning from failed model trials.
+- Compare to the earlier extended job descriptively only. This is a small repeat on one task family. The model is blind to the answer, but the workload is known to the experimenter. This cannot isolate the effect of the individual planner changes or demonstrate generalization to new tasks.
+
+Build with `python -m benchmarks.parallel_job --hypotheses /path/to/private-job/trial.py` from a committed revision. The benchmark uses the `hypothesis` strategy of the production Director.
