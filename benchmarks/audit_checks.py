@@ -56,6 +56,25 @@ def run(src):
         check(p, lambda x: x.pop(), "truncated log")
         check(q, lambda x: x[0].update(seconds=0), "time")
         check(q, lambda x: x[0].update(verified_by="other"), "credit")
+        assisted = next(
+            x for x in json.loads(q.read_text()) if x["strategy"] == "hybrid"
+        )
+        if assisted.get("parallel"):
+            log = q.parent / (assisted["session"] + ".jsonl")
+
+            def remove_overlap(rows):
+                for sample in samples(rows):
+                    sample["parallel_review"] = False
+
+            def incorrect_origin(rows):
+                for row in rows:
+                    event = row.get("event", {})
+                    if event.get("title") == "Model returned":
+                        event["detail"]["origin"]["pace"] = -1
+
+            check(log, remove_overlap, "missing parallel sampling")
+            if assisted["verified_by"] == "llm":
+                check(log, incorrect_origin, "incorrect model snapshot")
         check(q, lambda x: x[0]["follow_up"]["median"].update(fps=9999), "FPS")
         check(
             q, lambda x: x[0].update(model_choices=[["invented"]]), "made-up decision"

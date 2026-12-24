@@ -10,7 +10,7 @@ from .live_report import report, require
 from .model_comparison import load, med, ndjson, read_runner, stats
 
 
-def decision_timing(folder):
+def decision_timing(folder, trace):
     """Break down the 140 FPS episode using supervisor timestamps."""
     pair = load(folder / "paired.json")
     result = {}
@@ -43,13 +43,67 @@ def decision_timing(folder):
                 for e in episode
                 if e["title"] == "Model returned" and e["id"] < end["id"]
             ]
-            info["review_s"] = round(replies[-1]["time"] - review["time"], 3)
+            if replies:
+                info["review_s"] = round(replies[-1]["time"] - review["time"], 3)
+            else:
+                require(
+                    any(e["title"] == "Review cancelled" for e in episode),
+                    "Missing review outcome",
+                )
+                info["review_s"] = None
+            if run.get("parallel"):
+                finish = next(
+                    e
+                    for e in episode
+                    if e["title"] in ("Model returned", "Review cancelled")
+                )
+                concurrent = [
+                    e
+                    for e in updates
+                    if review["id"] < e["id"] < finish["id"]
+                    and e["source"] == "traditional"
+                ]
+                info.update(
+                    parallel=True,
+                    feedback_updates_during_review=len(concurrent),
+                    review_start_s=round(review["time"] - start["time"], 3),
+                    review_end_s=round(finish["time"] - start["time"], 3),
+                    cancelled=finish["title"] == "Review cancelled",
+                )
+                require(concurrent, "Review did not overlap a correction")
+                calls = [call for call in trace if call["goal_fps"] == 140]
+                intervals = [
+                    (call["finished"] - call["wall_s"], call["finished"])
+                    for call in calls
+                ]
+                info["feedback_updates_during_inference"] = sum(
+                    any(begin <= update["time"] <= stop for begin, stop in intervals)
+                    for update in concurrent
+                )
+                if end["source"] == "llm":
+                    require(
+                        any(
+                            call["phase"] == "ranking"
+                            and call["status"] == "stop"
+                            and review["time"] <= call["finished"] <= finish["time"]
+                            for call in calls
+                        ),
+                        "No ranking call during the review",
+                    )
         result[run["strategy"]] = info
     return result
 
 
 def compare(root, dest):
     evidence = report(root)
+    experiment = (
+        load(root / "experiment.json") if (root / "experiment.json").exists() else None
+    )
+    if experiment is not None:
+        require(
+            experiment.get("strategy") == "parallel", "Unknown GPU execution strategy"
+        )
+    revision = experiment["revision"] if experiment is not None else REV
     require(
         evidence == load(root / "summary.json"),
         "Downloaded summary differs from observed workloads",
@@ -69,7 +123,9 @@ def compare(root, dest):
         )
         run, trace = read_runner(folder, size="14b")
         require(
-            run["code"] == REV and run["canary"]["model"] == MODEL,
+            run["code"] == revision
+            and run["canary"]["model"] == MODEL
+            and bool(run["paired"]["hybrid"].get("parallel")) == bool(experiment),
             "Unmatched code or model",
         )
         require(
@@ -79,6 +135,24 @@ def compare(root, dest):
             ),
             "Unmatched call",
         )
+        cancelled = [c for c in trace if c["status"] == "cancelled"]
+        if cancelled:
+            logs = [ndjson(f) for f in folder.rglob("*.jsonl")]
+            stops = [
+                r["event"]["time"]
+                for log in logs
+                for r in log
+                if r.get("event", {}).get("title") == "Review cancelled"
+            ]
+            require(
+                experiment
+                and len(cancelled) <= len(stops)
+                and all(
+                    any(abs(call["finished"] - stamp) < 2 for stamp in stops)
+                    for call in cancelled
+                ),
+                "Unexpected inference cancellation",
+            )
         require(
             all(
                 row["status"] == "stop"
@@ -87,10 +161,11 @@ def compare(root, dest):
                     row["generated_tokens"] / row["generation_s"], row["tokens_per_s"]
                 )
                 for row in trace
+                if row["status"] != "cancelled"
             ),
             "Incomplete timing",
         )
-        run["decisions"] = decision_timing(folder)
+        run["decisions"] = decision_timing(folder, trace)
         runs.append(run)
         calls.extend(trace)
     resident = []
@@ -113,6 +188,7 @@ def compare(root, dest):
     hybrid = [r["paired"]["hybrid"] for r in runs]
     result = {
         "review_140_s": med([r["decisions"]["hybrid"] for r in runs], "review_s"),
+        **({"experiment": experiment} if experiment else {}),
         "activation_s": activation["first_activation_s"],
         "gpu_checks": len(checks),
         "minimum_vram_fraction": min(resident),

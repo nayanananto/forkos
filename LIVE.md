@@ -61,7 +61,7 @@ The database profile starts with four SQL concurrency slots and prioritizes end-
 ## Control and evidence
 
 - The single supervisor calls typed MCP tools for inventory, local field reference, service measurements, allowed changes and shutdown. The API and database stay up across policy changes. If encoder settings change, a replacement encoder starts before the previous process stops. This is a synthetic video stream. Encoded bytes are discarded.
-- The feedback loop takes approximately two-second samples. Two misses trigger a correction. After up to two failed corrections, it asks the LLM. The model sees current targets, available actions, measurements, reference text and recent trials. The internal pacing parameter appears as `input_ceiling_fps` to the model. It cannot change targets or issue shell commands. Sampling continues during inference. Priority and workload changes invalidate pending proposals.
+- The feedback loop takes approximately two-second samples. Two misses trigger a correction. The strategy determines when to request a model review. The model sees current targets, available actions, measurements, reference text and recent trials. The internal pacing parameter appears as `input_ceiling_fps` to the model. It cannot change targets or issue shell commands. Sampling continues during inference. Priority and workload changes invalidate pending proposals.
 - A failed model trial rolls back after two missed samples. The remaining trial budget can be used by the feedback controller. Two consecutive good measurements verify a configuration. Only verified settings are reused for matching goals and loads within the same session. They are measured again. Once the bounded search is exhausted the supervisor monitors and reports unmet goals. A new priority, load or manual review allows another attempt.
 - The chart shows up to 60 recent sampling windows. The decision strip marks who held control in each window. Purple includes time spent awaiting a decision. **Settings applied** records actual changes. **Verified** identifies whose settings passed. **Model returned** alone does not imply a change.
 - The worker serves HTTP on loopback and connects to its own temporary PostgreSQL cluster over a private Unix socket. The pressure buttons run actual CPU or compression jobs and can slow other work. Use a test machine. No production workload is attached.
@@ -69,7 +69,15 @@ The database profile starts with four SQL concurrency slots and prioritizes end-
 
 ## Controller options
 
-Choose **Hybrid** to use feedback first and ask for a model review after two unsuccessful corrections. Choose **Traditional only** for the same feedback loop without model-directed tuning. Both accept the same validated targets. Mixed or indirect language may still use the local model to identify the requested priority. The paired benchmark uses a single explicit priority parsed without a model in both arms.
+Select a mode before pressing **Start session**.
+
+- **Traditional only** uses numerical feedback for tuning.
+- **Hybrid** starts a model review after two unsuccessful corrections and waits for its result while sampling continues.
+- **Parallel** starts a review after the first two consecutive misses. Feedback can continue making corrections while the model works. Both lights turn on and striped windows mark the overlap. Select **LLM** in the event filter to see the review, its original settings and its outcome.
+
+In parallel mode only the supervisor can apply a change. It checks the current request, load, missed targets, correction budget and latest settings before acting. It carries over only the proposed field. It discards conflicting or redundant changes, cancels pending reviews on new requests and can finish on feedback alone. The **Verified** event identifies the source of the settings that passed. See the [Kaggle measurements and replay](submission/parallel/README.md) for a comparison.
+
+All three modes accept the same validated targets. Mixed or indirect language may still use the local model to identify the requested priority. The paired benchmark uses a single explicit priority parsed without a model in both arms.
 
 The controller can try four corrections, excluding the initial profile and safety rollbacks. An applied model suggestion counts toward the four. The controller stops early if no new choice is available. Targets above the maximum video input rate get only two diagnostic corrections. If the model or resources are unavailable, the supervisor logs the reason and continues with numerical feedback. **Review unavailable** is distinct from an actual model response.
 
@@ -87,6 +95,8 @@ python -m pytest -q
 python -m benchmarks.live_canary --browser
 python -m benchmarks.live_pair
 ```
+
+On Linux, set `export FORKOS_PARALLEL=1` before the two benchmark commands to select parallel control for the canary and the model-assisted side of the pair. Use a new log folder for each comparison. The files retain the legacy `hybrid` result key with `parallel: true` for compatibility. The other side always uses traditional control.
 
 The [GitHub Actions workflow](.github/workflows/live.yml) runs three Ubuntu jobs and a separate regression job. An independent fifth job checks all nine logs, runs eight tests on corrupted copies and exports a standalone recording from the second runner. See the **ForkOS-review** artifact for the HTML and summary. It uses the [Ollama installation script](benchmarks/ci/integration.sh) with the model tag and digest overridden in the workflow for `qwen2.5:3b`. The Linux setup above uses that tag. Compare the full digest in each artifact's `models.json` when reproducing a run. The workflow keeps dashboard logs under `main/` and two independent sessions in each artifact root. It also saves UI screenshots, model identity, revision, checkpoints and paired summaries.
 

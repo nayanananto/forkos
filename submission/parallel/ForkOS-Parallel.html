@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ForkOS · Parallel review</title>
+<style>
+:root{--ink:#102641;--sub:#4b627b;--sea:#06786d;--berry:#7042bd;--blue:#224ec5;--line:#d6e0eb;--ice:#f3f7fc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ice);color:var(--ink);font:15px/1.45 "Segoe UI",Arial,sans-serif}
+header{border-bottom:1px solid var(--line);background:white}
+.top,main{width:min(1010px,94%);margin:auto}
+.top,.line,.legend,.controls,.labels,.data{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.top{height:64px;font-weight:700;font-size:21px;letter-spacing:-1px;gap:9px}
+.top span{font:600 13px "Segoe UI",Arial;color:var(--sub);margin-left:auto;letter-spacing:0}
+main{padding:30px 0}
+h1{font:650 clamp(27px,4vw,40px)/1.1 "Segoe UI",Arial;letter-spacing:-1.3px;margin:0 0 8px}
+h2{font-size:17px;letter-spacing:-.3px;margin:0}
+p{color:var(--sub);margin:2px 0 18px;max-width:800px}
+section{padding:22px 26px 20px;border:1px solid var(--line);border-radius:14px;background:white;margin:16px 0}
+.line,.labels,.data{justify-content:space-between}
+button{font:600 14px "Segoe UI",Arial;border:1px solid var(--line);background:white;color:var(--ink);padding:8px 13px;border-radius:7px;cursor:pointer}
+button:hover{border-color:var(--blue)}
+button:focus-visible,input:focus-visible{outline:3px solid #79a2fc;outline-offset:3px}
+button[aria-pressed=true],#play{background:var(--blue);color:white;border-color:var(--blue)}
+#trials{display:flex;gap:5px}
+.legend,.data,.labels,small{color:var(--sub);font-size:13px}
+.legend span:before{content:"";display:inline-block;background:var(--sea);height:10px;width:10px;border-radius:3px;margin-right:5px}
+.legend span:nth-child(2):before{background:var(--berry)}
+.legend span:last-child:before,.review{background:repeating-linear-gradient(-55deg,#ebdfff,#ebdfff 4px,#dac5fd 4px,#dac5fd 6px)}
+#plot{position:relative;margin:28px 6px 0}
+#cursor{position:absolute;top:0;bottom:0;z-index:2;border-left:2px solid #224ec577;pointer-events:none}
+#cursor:before{content:"";position:absolute;top:-8px;left:-5px;width:8px;height:8px;border-radius:100%;background:var(--blue)}
+.lane{position:relative;margin-top:20px}
+.track{position:relative;height:38px;background:#eef3f9;margin:7px 0;border-radius:6px;overflow:hidden}
+.segment,.review{position:absolute;top:0;height:100%;display:grid;place-items:center;font:bold 14px Consolas,monospace;border-right:2px solid white;background-color:var(--sea);color:white}
+.segment.llm{background:var(--berry)}
+.review{position:relative;min-width:5px;height:22px;color:#472389;font-size:12px;white-space:nowrap;border-radius:4px;overflow:hidden}
+.labels strong{font-size:15px;color:var(--ink)}
+.num,#time{font:600 14px Consolas,monospace;color:var(--ink)}
+.controls{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+input{flex:1;min-width:75px;accent-color:var(--blue);cursor:pointer}
+#readout{font-size:14px;color:var(--sub);min-height:22px;margin-top:11px}
+#summary{display:block;font-size:16px;margin:8px 0 16px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px;text-align:right}
+td,th{border-bottom:1px solid var(--line);padding:9px}
+th{font-size:12px;color:var(--sub)}
+td:first-child,th:first-child{text-align:left}
+tr.active{background:var(--ice)}
+tfoot td{font-weight:700;border:0}
+.wrap{overflow-x:auto}
+@media(max-width:620px){.top span{font-size:11px}.top{height:52px}main{padding:18px 0}section{padding:15px 12px}.legend{gap:8px;font-size:11px}.labels{gap:4px;font-size:11px}.num{font-size:13px}.review{font-size:10px}.segment{font-size:12px}.data{gap:4px}.controls{gap:6px}.top{font-size:19px}#plot{margin-left:2px;margin-right:2px}td,th{padding:7px 4px}table{font-size:12px}}
+</style></head>
+<body><header><div class="top"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" fill="#224ec5" rx="8"/><path fill="none" stroke="#fff" stroke-width="2" d="M10 8v5l6 4v7m6-16v5l-6 4"/><g stroke="white" stroke-width="2" fill="#224ec5"><circle cx="10" cy="8" r="2.5"/><circle cx="22" cy="8" r="2.5"/><circle cx="16" cy="24" r="2.5"/></g></svg>ForkOS<span>Linux &nbsp; / &nbsp; Qwen3 14B &nbsp; / &nbsp; Tesla T4</span></div></header>
+<main>
+<h1>Time to reach 140 FPS</h1>
+<p>Both controllers need two consecutive samples at or above 140 FPS, with API p95 at most 28 ms, CPU at most 80%, memory at most 540 MiB and no request errors.</p>
+<section>
+<div class="line"><h2>FFmpeg input cap over time</h2><div id="trials"></div></div>
+<div id="summary"></div>
+<div class="legend"><span>Feedback change</span><span>Agent change</span><span>Model review</span></div>
+<div id="plot"></div>
+<div class="controls"><button id="play">Replay</button><input id="slider" type="range" aria-label="Seconds since priority change" min="0" step="0.01"><output id="time" for="slider"></output></div>
+<div id="readout"></div>
+</section>
+<section>
+<div class="line"><h2>Three paired trials</h2><small>Seconds from request to verification</small></div>
+<div class="wrap"><table><thead><tr><th>Trial</th><th>Traditional</th><th>Parallel</th><th>Time saved</th><th>Review</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+</section>
+<small>The tracks align two separate sessions at the operator's request. Numbers inside each bar are input limits, in FPS. Measured throughput and API p95 above each bar are from the verification sample. Each purple stripe marks a review while feedback continued. Time saved is the difference within each pair. Comparison starts with the model loaded. All traces come from the same Kaggle VM.</small>
+</main>
+<script>
+const trials=[{"first":"traditional","traditional":{"steps":[{"t":2.0642,"source":"traditional","cap":35},{"t":6.3036,"source":"traditional","cap":55},{"t":10.5596,"source":"traditional","cap":85},{"t":14.8094,"source":"traditional","cap":120},{"t":19.0646,"source":"traditional","cap":180}],"end":23.1587,"owner":"traditional","fps":181.2,"p95":14.08,"updates":4,"passed":5,"review":null},"hybrid":{"steps":[{"t":2.0521,"source":"traditional","cap":35},{"t":6.5111,"source":"traditional","cap":55},{"t":10.7843,"source":"traditional","cap":85},{"t":15.0357,"source":"llm","cap":180}],"end":19.1304,"owner":"llm","fps":180.3,"p95":17.19,"updates":3,"passed":5,"review":[6.1301,14.8715]}},{"first":"hybrid","hybrid":{"steps":[{"t":2.1739,"source":"traditional","cap":35},{"t":6.47,"source":"traditional","cap":55},{"t":10.7394,"source":"traditional","cap":85},{"t":15.0067,"source":"llm","cap":180}],"end":19.1067,"owner":"llm","fps":179.8,"p95":16.5,"updates":3,"passed":5,"review":[6.2633,14.842]},"traditional":{"steps":[{"t":1.8816,"source":"traditional","cap":35},{"t":6.1338,"source":"traditional","cap":55},{"t":10.4043,"source":"traditional","cap":85},{"t":14.6604,"source":"traditional","cap":120},{"t":18.9188,"source":"traditional","cap":180}],"end":23.0324,"owner":"traditional","fps":179.8,"p95":14.15,"updates":4,"passed":5,"review":null}},{"first":"traditional","traditional":{"steps":[{"t":2.2117,"source":"traditional","cap":35},{"t":6.4564,"source":"traditional","cap":55},{"t":10.7178,"source":"traditional","cap":85},{"t":14.9755,"source":"traditional","cap":120},{"t":19.234,"source":"traditional","cap":180}],"end":23.3292,"owner":"traditional","fps":179.7,"p95":14.62,"updates":4,"passed":5,"review":null},"hybrid":{"steps":[{"t":1.8401,"source":"traditional","cap":35},{"t":6.1183,"source":"traditional","cap":55},{"t":10.3909,"source":"traditional","cap":85},{"t":14.6569,"source":"llm","cap":180}],"end":18.7625,"owner":"llm","fps":179.2,"p95":18.11,"updates":3,"passed":5,"review":[5.9231,14.492]}}];
+const $=id=>document.getElementById(id);
+const label=k=>k==='hybrid'?'Parallel':'Traditional';
+const modes=['traditional','hybrid'];
+const s=n=>n.toFixed(2)+' s';
+let which=0,frame=0,max;
+const med=a=>a.slice().sort((x,y)=>x-y)[1];
+const measures=trials.map(t=>[t.traditional.end,t.hybrid.end,t.traditional.end-t.hybrid.end,t.hybrid.review[1]-t.hybrid.review[0]]);
+const row=(title,arr)=>'<tr><td>'+title+'</td>'+arr.map(a=>'<td>'+s(a)+'</td>').join('')+'</tr>';
+document.querySelector('tbody').innerHTML=measures.map((a,i)=>row(i+1,a)).join('');
+document.querySelector('tfoot').innerHTML=row('Median',measures[0].map((_,i)=>med(measures.map(v=>v[i]))));
+function pause(){cancelAnimationFrame(frame);frame=0;$('play').textContent=+$('slider').value>=max-.01?'Replay':'Play'}
+function show(t){
+ if(t>max-.01)t=max;
+ const pair=trials[which], [a,b]=pair.hybrid.review;
+ $('slider').value=t;$('time').textContent=s(t);$('cursor').style.left=100*t/max+'%';
+ $('readout').textContent=modes.map(k=>{
+  let v=pair[k], step=v.steps.findLast(x=>x.t<=t);
+  return label(k)+' · '+(t>=v.end-.0001?'verified':step?step.cap+' FPS cap':'applying profile')
+ }).join('   /   ')+(a<=t&&t<b?'   /   Model review active':'');
+}
+function select(i){
+ pause();which=i;const pair=trials[i],d=measures[i][2];
+ max=Math.max(...modes.map(k=>pair[k].end));
+ $('slider').max=max;
+ $('summary').textContent=(d>0?'Parallel':'Traditional')+' verified '+s(Math.abs(d))+' earlier. '+label(pair.first)+' ran first.';
+ [...$('trials').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+ [...document.querySelector('tbody').children].forEach((b,j)=>b.classList.toggle('active',j===i));
+ const pos=(a,b)=>'left:'+100*a/max+'%;width:'+100*(b-a)/max+'%';
+ $('plot').innerHTML=modes.map(k=>{
+   const v=pair[k],r=v.review;
+   return '<div class="lane"><div class="labels"><strong>'+label(k)+'</strong><span>'+v.updates+' changes · '+v.fps.toFixed(1)+' FPS · '+v.p95.toFixed(1)+' ms p95</span><b class="num">'+s(v.end)+'</b></div><div class="track">'+v.steps.map((x,j)=>'<div class="segment '+x.source+'" title="'+s(x.t)+' · '+x.cap+' FPS cap" style="'+pos(x.t,v.steps[j+1]?.t??v.end)+'">'+x.cap+'</div>').join('')+'</div>'+(r?'<div class="review" style="'+pos(...r)+'">'+s(r[1]-r[0])+'</div>':'')+'</div>';
+ }).join('')+'<div id="cursor"></div>';
+ show(max);pause();
+}
+trials.forEach((_,i)=>{const b=document.createElement('button');b.textContent='Trial '+(i+1);b.onclick=()=>select(i);$('trials').append(b)});
+$('slider').oninput=()=>{show(+$('slider').value);pause()};
+$('play').onclick=()=>{
+ if(frame){pause();return}
+ const t=+$('slider').value,start=performance.now()-1000*(t>=max-.01?0:t);
+ $('play').textContent='Pause';
+ function loop(now){const elapsed=Math.min(max,Math.max(0,(now-start)/1000));show(elapsed);if(elapsed>=max)pause();else frame=requestAnimationFrame(loop)}
+ frame=requestAnimationFrame(loop)
+};
+select(0)
+</script>
+</body></html>

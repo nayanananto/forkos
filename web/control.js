@@ -59,9 +59,11 @@ function plot(s){
   const slots=Math.max(h.length,12);
   el("strip").replaceChildren(...Array.from({length:slots},(_,i)=>{
     const record=h[i+h.length-slots],bar=node("div",record?.owner);
-    if(record)bar.title=local(record.time)+" · "+names[record.owner]+" · "+(record.failed.length?"Outside target":"Within target")+" · "+fmt(record.metrics.fps)+" fps";
+    if(record?.parallel_review)bar.classList.add("overlap");
+    if(record)bar.title=local(record.time)+" · "+(record.parallel_review?"Feedback + model review":names[record.owner])+" · "+(record.failed.length?"Outside target":"Within target")+" · "+fmt(record.metrics.fps)+" fps";
     return bar;
   }));
+  el("bothKey").hidden=!h.some(row=>row.parallel_review);
   text("range",h.length?local(h[0].time)+" · "+h.length+" samples":"Waiting for samples");
   el("strip").nextElementSibling.lastElementChild.textContent=last?local(last.time):"Now";
   const c=latest?.config,m=latest?.metrics;
@@ -82,7 +84,13 @@ function eventInfo(e){
   if(e.title==="LLM intervention")info.push(d.automatic?"Triggered by feedback":"Requested by operator");
   if(d.tool)info.push("MCP · "+d.tool);
   if(d.model)info.push("Model · "+d.model);
-  if(d.rank)info.push("Proposal "+d.rank+" · "+d.action);
+  if(d.parallel)info.push("Parallel review");
+  if(d.rank)info.push("Proposal "+d.rank+(d.action?" · "+d.action:""));
+  if(d.candidate && d.live && d.origin){
+    for(const [key,val] of Object.entries(d.candidate)){
+      if(d.live[key]!==val)info.push(key+" at review "+d.origin[key]+" · latest "+d.live[key]+" → "+val);
+    }
+  }
   if(d.error)info.push(d.error);
   if(d.policy||d.limits){
     const limits=d.limits||d.policy.limits;
@@ -167,26 +175,29 @@ function outcome(s){
   const applied=reviewEvents.find(e=>e.title==="Settings applied"&&e.source==="llm");
   const blocked=reviewEvents.filter(e=>e.title==="Proposal screened out");
   const rollback=reviewEvents.find(e=>e.title==="Trial rejected");
+  const cancelled=reviewEvents.find(e=>e.title==="Review cancelled");
   const offline=reviewEvents.find(e=>["Model unavailable","Review unavailable","Review timed out"].includes(e.title));
   const confirmation=session.findLast(e=>e.title==="Verified");
   wrap.hidden=s.stage!=="running"||s.active!==s.revision||!review;
   if(wrap.hidden)return;
   let badge="In review", info=review.note;
-  if(offline){badge="Fallback";info=offline.note}
+  if(cancelled){badge="Review cancelled";info=cancelled.note}
+  else if(offline){badge="Fallback";info=offline.note}
   else if(rollback){badge="Rolled back";info="Two checks missed the target. Restored the earlier settings."}
   else if(applied){
     badge="Live trial";
     info=Object.entries(applied.detail.changes).map(([k,v])=>(k==="pace"?"Input cap":k)+" "+v[0]+" → "+v[1]+(k==="pace"?" fps":"")).join(" · ");
-  }else if(reviewEvents.at(-1)?.title==="Revising proposal"){badge="Revising";info="Checking alternatives after the first proposals failed validation."}
-else if(proposal){
+  }else if(reviewEvents.at(-1)?.title==="Revising proposal"){badge="Revising";info="Checking alternatives after the first proposals failed validation."} else if(proposal){
     badge=blocked.length?"Screened out":"Held";
     info=blocked.at(-1)?.detail.blocked||reviewEvents.find(e=>e.title==="No trial needed")?.note||"No live change.";
   }
   if(confirmation&&confirmation.id>review.id&&s.health==="stable"){
     if(confirmation.source==="llm")badge="LLM verified";
+    else if(cancelled)badge="Feedback verified";
     else info+=" Traditional control met the targets.";
   }
   const meta=[offline?"Local model unavailable":review.detail.automatic?"Automatic":"Manual"];
+  if(review.detail.parallel)meta.push("Parallel");
   if(proposal?.detail.seconds!=null)meta.push(fmt(reviewEvents.reduce((v,e)=>v+(e.detail.seconds||0),0))+" s review");
   if(blocked.length)meta.push(blocked.length+" screened");
   text("outcomeTitle",badge);
@@ -200,27 +211,29 @@ function render(s){
   state=s;
   sessionControls(s);
   const running=s.stage==="running",active=running||s.stage==="starting",handoff=running&&s.owner==="llm";
+  const concurrent=running&&!!s.parallel_review;
+  text("actorTitle",concurrent?"Working in parallel":"In control");
   const status=running?s.health:s.stage;
   const ready=running&&!busy;
   text("health",statuses[status]||status);el("health").className="state "+status;
   text("time",s.history.length?"Last sample "+local(s.history.at(-1).time):"");
   text("platform",s.inventory.cores&&running?(s.inventory.light?"Linux light":"Linux")+" · "+s.inventory.cores+" CPUs":"Linux session");
   text("model",s.model);
-  el("trad").setAttribute("aria-current",String(running&&!handoff));el("llm").setAttribute("aria-current",String(handoff));
+  el("trad").setAttribute("aria-current",String(running&&!handoff));el("llm").setAttribute("aria-current",String(handoff||concurrent));
   text("toggle",active?"Stop session":s.stage==="stopping"?"Stopping…":"Start session");
   el("toggle").classList.toggle("live",active);el("toggle").disabled=s.stage==="stopping";
   el("downloadLog").hidden=!s.session;
   el("focus").querySelector("strong").textContent=priorities[s.priority.priority];
   el("send").disabled=!ready;el("instruction").disabled=!ready;
   for(const b of document.querySelectorAll("#examples button"))b.disabled=!ready;
-  el("review").disabled=!ready||handoff||s.review||s.strategy==="traditional";
+  el("review").disabled=!ready||handoff||concurrent||s.review||s.strategy==="traditional";
   for(const b of document.querySelectorAll("[data-mode]")){
     b.disabled=!ready||(b.dataset.mode==="compression"&&!s.inventory.gzip);
     b.setAttribute("aria-pressed",String(b.dataset.mode===s.load));
   }
   text("expiry",running&&s.pressure_seconds?"Reset in "+s.pressure_seconds+"s":"");
-  el("trad").classList.toggle("on",running&&!handoff);el("llm").classList.toggle("on",handoff);
-  el("actor").className="owner "+(handoff?"ai":running?"back":"");
+  el("trad").classList.toggle("on",running&&!handoff);el("llm").classList.toggle("on",handoff||concurrent);
+  el("actor").className="owner "+(concurrent?"parallel":handoff?"ai":running?"back":"");
   const lastFailure=s.events.findLast(e=>e.revision===s.revision&&["Model unavailable","No trial needed","Trial rejected"].includes(e.title));
   const hint={
     offline:"Choose a tuning strategy and start a session. Enter a priority as soon as Linux connects.",
@@ -234,7 +247,8 @@ function render(s){
     checking:"A target was missed. Checking a second sample before changing settings.",
     verifying:"Measuring the effect of the latest settings before accepting them."
   };
-  text("why",s.review?"Review queued for the next complete sample.":handoff&&status!=="reviewing"?"Testing the LLM proposal. Two misses trigger an automatic rollback.":hint[status]||"Waiting for the first complete sample.");
+  if(status==="offline"&&selectedMode==="parallel")hint.offline="After two misses, feedback keeps tuning while the LLM reviews the same workload.";
+  text("why",concurrent?"Traditional feedback is still active. The model is reviewing the measurements.":s.review?"Review queued for the next complete sample.":handoff&&status!=="reviewing"?"Testing the LLM proposal. Two misses trigger an automatic rollback.":hint[status]||"Waiting for the first complete sample.");
   outcome(s);plot(s);timeline(s);
 }
 function message(str,fail=false){text("message",str);el("message").classList.toggle("fail",fail)}
@@ -263,7 +277,7 @@ async function request(action,value){
 }
 el("command").onsubmit=e=>{e.preventDefault();if(!busy)request("priority",el("instruction").value.trim())};
 el("toggle").onclick=()=>["starting","running"].includes(state.stage)?request("stop"):request("start",selectedMode);
-for(const b of document.querySelectorAll("#strategy button"))b.onclick=()=>{selectedMode=b.dataset.strategy;sessionControls(state)};
+for(const b of document.querySelectorAll("#strategy button"))b.onclick=()=>{selectedMode=b.dataset.strategy;if(state)render(state)};
 el("review").onclick=()=>request("review");
 el("filter").onchange=()=>{el("events").scrollTop=0;if(state)timeline(state)};
 for(const b of document.querySelectorAll("#examples button"))b.onclick=()=>{el("instruction").value=b.textContent;el("instruction").focus()};

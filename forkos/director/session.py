@@ -271,7 +271,7 @@ class Director:
     def ask(self):
         self.ready()
         if self.strategy == "traditional":
-            raise ValueError("Start a hybrid session for model review.")
+            raise ValueError("Start a hybrid or parallel session for model review.")
         if self.review or self.pending or self.owner == "llm":
             raise ValueError("A model review is already in progress.")
         if self.active == self.revision and self.attempts + self.model_trials >= 4:

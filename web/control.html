@@ -24,7 +24,7 @@
 <main class="wrap">
 <div class="heading"><h1>Live priorities</h1><span class="state" id="health" role="status">Offline</span><span id="time"></span></div>
 <div class="modebar">
-<div id="strategy" role="group" aria-label="Tuning strategy for next session"><button data-strategy="hybrid" aria-pressed="true">Hybrid</button><button data-strategy="traditional" aria-pressed="false">Traditional only</button></div>
+<div id="strategy" role="group" aria-label="Tuning strategy for next session"><button data-strategy="hybrid" aria-pressed="true">Hybrid</button><button data-strategy="parallel" aria-pressed="false" title="Keep feedback running during model review">Parallel</button><button data-strategy="traditional" aria-pressed="false">Traditional only</button></div>
 <span id="readiness" aria-live="polite">Checking local model…</span>
 <a href="/control/recorded" id="demoLink" class="secondary" target="_blank" rel="noopener">Recorded demo <svg><use href="#arrow"/></svg></a>
 </div>
@@ -43,7 +43,7 @@
 <div class="line"><h2>Workload telemetry</h2><span id="measure"></span></div>
 <div id="plots"></div>
 <div id="handoff">
-<div class="line"><h3>Decision history</h3><div class="key"><span>Traditional</span><span>LLM</span></div></div>
+<div class="line"><h3>Decision history</h3><div class="key"><span>Traditional</span><span id="bothKey" hidden>Both</span><span>LLM</span></div></div>
 <div id="strip" aria-label="Controller by sample, oldest first"></div><div class="axis"><span id="range">Waiting for samples</span><span>Now</span></div>
 </div>
 </section>
@@ -56,7 +56,7 @@
 </div>
 <aside class="stack">
 <section class="owner" id="actor">
-<div class="line"><h2>In control</h2><span class="model" id="model"></span></div>
+<div class="line"><h2 id="actorTitle">In control</h2><span class="model" id="model"></span></div>
 <div class="switch"><div id="trad"><svg><use href="#meter"/></svg>Traditional</div><svg><use href="#arrow"/></svg><div id="llm"><svg><use href="#spark"/></svg>LLM agent</div></div>
 <p id="why">Start the session to monitor live Linux services.</p>
 <div id="outcome" hidden><div class="line"><strong id="outcomeTitle"></strong><span id="outcomeMeta"></span></div><p id="outcomeInfo"></p></div>

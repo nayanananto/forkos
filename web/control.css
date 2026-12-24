@@ -111,3 +111,11 @@ footer{padding:20px 3px 30px;display:block}footer span{margin:0 6px}
 @media(min-width:801px){aside.stack{min-height:0}#timeline{height:450px;max-height:620px}}
 @media(max-width:800px){#timeline{height:435px}.modebar{gap:9px}#readiness{flex-basis:100%;order:3}#demoLink{padding:0 9px}#strategy button{padding:0 10px}}
 @media(max-width:399px){#strategy button{padding:0 7px}#demoLink{height:32px;padding:0 7px}#demoLink svg{display:none}}
+
+#strip .overlap{background:linear-gradient(#159586 0 47%,#fff 47% 53%,#845bd7 53%)}
+#bothKey{color:#3e5072}
+#bothKey::before{background:linear-gradient(#159586 50%,#845bd7 50%)}
+#bothKey[hidden]{display:none}
+#actor.parallel .switch>svg{display:none}
+#actor.parallel .switch{gap:6px}
+@media(max-width:560px){#strategy{max-width:100%;flex-wrap:wrap}.key{gap:6px}.key span{font-size:11px}}

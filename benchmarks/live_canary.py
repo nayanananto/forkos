@@ -85,7 +85,8 @@ def main():
         except httpx.RequestError:
             pass
         time.sleep(1)
-    act("start", "parallel" if PARALLEL else "hybrid")
+    strategy = "parallel" if PARALLEL else "hybrid"
+    act("start", strategy)
     try:
         start = until("balanced", stable, 150)
         first = start["history"][-1]
@@ -104,7 +105,7 @@ def main():
                 page.goto(ROOT.split("/api")[0] + "/control")
                 page.locator("#readiness.ready").wait_for(timeout=15000)
                 assert (
-                    page.locator("#strategy [data-strategy=hybrid]").get_attribute(
+                    page.locator(f"#strategy [data-strategy={strategy}]").get_attribute(
                         "aria-pressed"
                     )
                     == "true"
@@ -220,13 +221,19 @@ def main():
                 page = browser.new_page(viewport={"width": 1440, "height": 1050})
                 page.on("pageerror", lambda err: errors.append(str(err)))
                 page.goto(ROOT.split("/api")[0] + "/control")
-                page.locator("#strip .llm").first.wait_for()
+                marker = ".overlap" if PARALLEL else ".llm"
+                page.locator(f"#strip {marker}").first.wait_for()
                 page.locator("#trad.on").wait_for()
                 page.locator("#outcome").wait_for()
                 assert page.locator("#outcomeMeta").inner_text().startswith("Automatic")
                 page.locator("#filter").select_option("llm")
                 assert page.locator("#events .traditional").count() == 0
-                page.get_by_text("Model returned", exact=True).first.click()
+                title = (
+                    "Model returned"
+                    if event(outcome, "Model returned")
+                    else "Review cancelled"
+                )
+                page.get_by_text(title, exact=True).first.click()
                 page.locator("#events details[open] pre").first.wait_for()
                 page.screenshot(path=str(out / "handoff.png"), full_page=True)
                 page.goto(ROOT.split("/api")[0] + "/control/recorded")
