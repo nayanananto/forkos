@@ -2,6 +2,12 @@
 
 The live dashboard runs a private PostgreSQL database, a web API and a video encoder on Linux. You can change goals during a run, add load, watch the controller switch and inspect measured results. This is a local performance lab. It never accepts a shell command, a database URL, a file path or a target PID from the browser or the model.
 
+## Explore a recorded session
+
+Download the [recorded dashboard](submission/ForkOS-demo.html) and open the HTML file locally. Choose **Auto intervention**, **Model response**, **Trial result** and **Dual target** to follow one review. Then try **600 fps**, **Unmet** and **Recovery**. The input rate is capped at 180 FPS, so the first target cannot be met. The operator then restores balanced performance.
+
+In [three paired Linux trials](https://github.com/nayanananto/forkos/actions/runs/51437474665), hybrid control needed a median of three updates and feedback alone needed four. Verification took 35.61 seconds with the model and 23.10 seconds with feedback alone. Both held their targets through all 15 follow-up windows per mode. The [controlled trials](submission/controlled/README.md) use a different workload and measure a separate question.
+
 ## Start on Linux
 
 Use an ordinary user account, Python 3.10 or newer, PostgreSQL server binaries under `/usr/lib/postgresql`, GNU coreutils and gzip. Install PostgreSQL and python3-venv through your package manager if missing. No existing database is needed. Start Ollama on the dashboard host at the default loopback address. From the repository root run
@@ -90,6 +96,8 @@ The controller can try four corrections, excluding the initial profile and safet
 Both feedback-only modes tune without model calls. The model-assisted modes can request a review. A review gets the measured settings, recent results, the last episode from the same load with its outcome and relevant parts of the MCP reference. The worker reads the installed FFmpeg help and gzip options. In Hybrid and the parallel modes, the local model first identifies a potential binding control. A second call ranks up to three untried settings of that control. The model sees every untried value on its chosen control, including values that would fail a feasibility check. It can also report uncertainty to explore all controls or decline a trial. The diagnosis is stored with the proposal. It sees the options without their expected outcomes. The supervisor checks them in the model's order. If a proposed setting leaves the input capped below the requested rate, the model can see that rejection and revise once. The supervisor never chooses an unproposed setting on the model's behalf. A review has a 150-second total deadline. A new priority or load invalidates the review. The model cannot change the goal or call a shell.
 
 **Traditional** may be active immediately after an LLM success because the supervisor returns to monitoring. Use the **Verified** event for attribution. The model response contains an observation supplied by the model. Confirm settings and performance with the worker readback and telemetry. The profile memory lasts for the current session.
+
+For a standalone command-line comparison, see [Hybrid controller and benchmark](HYBRID.md). The mixed workload reports cover [paired exploration and experience reuse](EXPLORATION_RESULTS.md) and the [earlier benchmark](MIXED_RESULTS.md).
 
 ## Reproduce
 

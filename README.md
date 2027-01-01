@@ -1,107 +1,87 @@
-# ForkOS · Live priorities for Linux
+# ForkOS
 
-A customer-facing API and a video encoder share a Linux machine. An operator types **“Prioritize the API and maintain 100 FPS.”** ForkOS updates the targets, measures the running services and shows which controller made each change. The API and database keep serving requests during the experiment.
+**AI Agent for Application Performance Optimization on Linux**
 
-## Try it in two minutes
+ForkOS helps you tune resource-intensive Linux applications. Set a performance target in plain language, and an LLM agent can propose changes based on measurements and documentation. ForkOS tests each change on the running workload and checks its effect on CPU use, memory and application performance.
 
-1. Open [the recorded dashboard](submission/ForkOS-demo.html) from a downloaded copy of this repository. It works offline in a browser. GitHub users can download the HTML file with **Download raw file**.
-2. Select **Auto intervention → Model response → Trial result → Dual target**. The teal strip marks numerical feedback. Purple marks model review and any trial it proposed. Expand **Model returned** for the ranked options. **Settings applied** and **Verified** identify the actual changes and the actor whose settings met every limit.
-3. Select **600 fps → Unmet → Recovery**. The encoder input is capped at 180 fps. The operator then requests balanced performance. ForkOS rechecks a known configuration.
+[Run on Linux or WSL](LIVE.md) · [Explore the Performance Lab](PERFORMANCE.md) · [View experiment results](submission/controlled/README.md)
 
-To change priorities yourself, follow [Live setup and controls](LIVE.md). Choose **Hybrid** or **Traditional only** before starting a session. Both run real FFmpeg, PostgreSQL and HTTP processes against synthetic inputs. Hybrid uses a local Ollama model. Named priorities and numerical control work without the model.
-
-In [three paired Linux trials](https://github.com/nayanananto/forkos/actions/runs/51437474665), hybrid control needed a median of three updates, compared with four for traditional feedback. Verification took 35.61 seconds with the model and 23.10 seconds with feedback alone. Both held their targets through all 15 follow-up windows per mode.
-
-[Hackathon submission and measured results](SUBMISSION.md) · [How to reproduce the comparison](LIVE.md#reproduce)
-
-![The live Linux dashboard after an automatic model review](submission/handoff.png)
+> Prioritize the API, keep latency below 125 ms and memory below 310 MiB.
 
 ## How it works
 
-```mermaid
-flowchart TD
-  A[Operator request] --> B[Validate priority and limits]
-  B --> C[Traditional feedback]
-  C --> D[MCP worker on Linux]
-  D --> E[Measure FPS, API latency, errors, CPU and memory]
-  E -->|Two windows on target| F[Save profile and keep monitoring]
-  F --> E
-  E -->|Target missed| C
-  C -->|Two unsuccessful corrections in hybrid mode| G[LLM reads measurements, reference and experience]
-  G --> H[Screen ranked proposals]
-  H -->|Admissible trial| D
-  H -->|No eligible action| C
-  E -->|Failed model trial| I[Restore previous settings]
-  I --> C
+![ForkOS measures the workload, proposes a change using the LLM and retrieved documentation, applies validated settings through MCP tools, and uses the outcome to guide the next decision.](docs/tuning-loop.svg)
+
+1. **Measure.** ForkOS records CPU and memory use alongside application metrics such as API response time, video frame rate and throughput.
+2. **Propose.** In the Performance Lab, retrieval-augmented generation (RAG) gives the agent relevant passages from [runbooks](runbooks/linux.md) and technical documentation. The live dashboard provides a reference for the available controls and recent trial results.
+3. **Apply.** The controller checks the proposed settings. Model Context Protocol (MCP) tools apply allowed changes to the workload and report the active settings.
+4. **Verify.** ForkOS checks fresh measurements. It can keep the change, restore the previous settings or try another option within the trial budget.
+
+## What can it tune?
+
+| Interface | Example controls | How to use it |
+| --- | --- | --- |
+| [Live dashboard](LIVE.md) | FFmpeg threads and presets, API cache size, database query concurrency | Run the video encoder, HTTP API and PostgreSQL together. Change priorities while they run. |
+| [Performance Lab](PERFORMANCE.md#linux-resources) | CPU quota, CPU weight, soft memory limit and supported I/O weights | Inspect a process or tune a workload in a dedicated Linux cgroup v2 scope. |
+
+The live dashboard treats CPU and memory limits as targets. The Performance Lab can apply kernel resource controls to workloads you explicitly select. The model cannot run arbitrary shell commands.
+
+## Try it
+
+**Offline demo**
+
+Download the [recorded dashboard](submission/ForkOS-demo.html) using **Download raw file** and open it in a browser. Select **Auto intervention**, **Model response** and **Trial result** to follow a decision.
+
+**Live dashboard on Ubuntu**
+
+Use a regular user account with Python 3.10 or newer, `venv`, PostgreSQL server binaries and gzip. Start Ollama locally, then run the following commands from the repository root.
+
+```bash
+python3 -m venv .venv-live
+source .venv-live/bin/activate
+python -m pip install -r requirements-live.txt
+ollama pull qwen2.5:3b
+python -m forkos.director
 ```
 
-The operator can change priorities without restarting a session. Old proposals expire on a priority or load change. Only named operations can reach the private workloads. The dashboard separates a model suggestion, a Linux change and a measured outcome.
+Open the [local dashboard](http://127.0.0.1:8770/control), choose **Hybrid** and click **Start session**. Once Linux connects, enter the example above and click **Apply**. If two corrections fail, the numerical controller asks the model for help. Expand **Settings applied** and **Verified** to see what changed and whether it worked.
 
-## Other ForkOS experiments
+The dashboard uses a temporary database and synthetic data. It runs locally without a cloud API key. See [Windows with Ubuntu on WSL](LIVE.md#windows-with-ubuntu-on-wsl) for the Windows setup.
 
-ForkOS also runs six Linux workers and provides two other local consoles. **Incident console** investigates missing outputs and verifies recovery after operator approval. **Performance lab** tests configuration changes on Linux applications, a search workload or a running Godot TPS game.
+<details>
+<summary>View the dashboard</summary>
 
-For the Linux CLI experiment with local Qwen3, verified configuration reuse and the numerical comparison, see [Hybrid controller and benchmark](HYBRID.md). The CLI runs independently of the web consoles.
+![ForkOS dashboard showing performance targets, controller activity and a model review](submission/handoff.png)
 
-The [concurrent Linux experiment](MIXED.md) compares independent Qwen, traditional feedback, hybrid control, Bayesian search and fixed settings on FFmpeg, PostgreSQL and an HTTP API. See the [paired exploration and memory results](EXPLORATION_RESULTS.md) and the [previous benchmark](MIXED_RESULTS.md).
+</details>
 
-## Run the incident console
+## Can the agent recover from high memory use?
 
-From this folder, using Python 3.10 or newer:
+In a separate experiment on Kaggle, a PostgreSQL-backed API served 40,000-row reports while FFmpeg encoded video. In three paired trials, the adaptive controller alone missed the memory target every time. With Qwen3 14B, it met all targets in **one of three trials**. The model proposed two settings per trial and reviewed their measured results separately.
 
-```powershell
-python -m pip install -r requirements.txt
-```
+![Median workload memory over the final five windows. Adaptive versus adaptive with Qwen, in MiB, was 590 vs 586, 591 vs 153 and 591 vs 583. Only the second assisted run met the 310 MiB limit.](docs/linux-trials.svg)
 
-Follow the [Linux guest setup](GUEST_DESIGN.md) to start the report pipeline with WireMock. Open [the local dashboard](http://127.0.0.1:8766/).
+*Median workload memory over the final five measurement windows, excluding the model and controller.*
 
-The separate incident console uses the OpenAI Responses API for live model calls. Configure `OPENAI_API_KEY` in the environment or pass a local env file with `--env-file`. Use `--scripted-only` to run the reference engine without API calls, `--model` to select a tool-calling model, or `--db` to place run history elsewhere.
+In trial 2, Qwen chose to disable the API response cache. Median memory use fell from 591 MiB in the baseline to 153 MiB in the assisted run. CPU usage rose from 12.9% to 27.8%, and API p95 latency rose from 34.28 ms to 47.23 ms. Both stayed within their limits.
 
-## Try the performance lab
+Qwen proposed the same fix in the other two trials but incorrectly reported a latency violation and rejected it.
 
-Start the console from the repository root. The WSL example takes the input from the six-worker pipeline. It can also use the WireMock option from the guest setup.
+[Full results and limitations](submission/controlled/README.md) · [Trial protocol](benchmarks/CONTROLLED.md) · [Interactive replay](submission/controlled/ForkOS-Blind.html) · [Model inputs and decisions](submission/controlled/prompts.json)
 
-```powershell
-python -m forkos --wsl-distro Ubuntu --port 8766
-```
+## Explore the repository
 
-On Linux, use `--guest-local`. Without either guest option, the lab runs a real local Python process on a built-in report sample. To run without a model key, select **Scripted reference**. Uncheck **Read web docs** for a fully offline performance test.
+- **Implementation** · [Live controller](forkos/director/session.py), [Linux worker](forkos/director/worker.py), [performance agent](forkos/performance_agent.py), [retrieval](forkos/guidance.py) and [MCP tools](forkos/mcp_server.py)
+- **Experiments** · [Hybrid control](HYBRID.md), [mixed workloads](MIXED.md), [configuration reuse](EXPLORATION_RESULTS.md) and [parallel decisions](submission/parallel/README.md)
+- **Earlier work** · [Incident response console](GUEST_DESIGN.md) and [hackathon demo](SUBMISSION.md)
 
-1. Open [Performance lab](http://127.0.0.1:8766/performance) or follow the link from the incident console. Wait for the guest index to be ready.
-2. Select **Live LLM**, **Targets are met** and **High RAM**. Start the task. The lab measures the initial configuration, retrieves local and web guidance if needed, and tests proposals until two windows pass or the trial budget runs out.
-3. Open **Agent context** for the goal, earlier trials, source links and latest results. Filter **Activity timeline** by decisions, measurements or MCP tools. **Export task log** saves JSON.
-4. To test continuous operation, start a new task with **I stop monitoring**, **Balanced** and **20** requests/s. Once monitoring begins, select **Switch to 60 req/s**. The controller rechecks the current settings and requests a change only if needed. Press **Stop** to end the replica.
+### Tests
 
-For [Linux resources](http://127.0.0.1:8766/performance?workload=linux), inspect a running app or select **gzip** and **Run Linux trial** to see how a CPU quota affects throughput. See [Linux setup and measurements](PERFORMANCE.md#linux-resources) for other applications.
+Run the test suite in the same Python environment.
 
-For the 3D workload on Windows x64, run `python godot/setup.py` once from the repository root. Choose **Godot TPS · Windows** in the [performance lab](http://127.0.0.1:8766/performance?workload=game). Set your targets and choose **Launch & monitor TPS**. Press **F8** to toggle mouse capture and **Stop** in the lab to close the game.
-
-To run the same TPS level inside Ubuntu, use `wsl.exe -d Ubuntu --exec bash godot/setup_linux.sh` from the repository root. It reuses the local game sources and imports them into a separate Linux cache. Open [Godot TPS on Linux](http://127.0.0.1:8766/performance?workload=game-linux) to control graphics and Linux resources together. The game starts only when you select the launch button.
-
-The [harness guide](PERFORMANCE.md) covers the workloads, measurements, MCP boundary, LLM usage, rollback and history.
-
-## Hackathon demo
-
-1. In **Live workspace**, confirm the six job counters are advancing. Select **Live LLM** and click **Run blind test**. Expand **Named report tests** for a specific report validation fault.
-2. Follow the run status, diagnosis, and evidence in **Activity timeline**. Use **Inspect data** to review a tool call and its result.
-3. Review the proposed changes in **Recovery plan**. Approve file or service restoration when offered, then confirm the downstream and Search receipts. **Files & quarantine** shows the isolated versions, and **History & export** opens earlier runs and saves the selected log.
-
-ForkOS saves a readable `forkos-<run-id>.txt` in the `incident-logs` folder beside its SQLite database when a run is finished. The report includes the recorded findings, tool results, agent rationales, and any verified recovery. Use `--incident-log-dir` to choose another folder.
-
-## How the workflow is wired
-
-- **FastAPI** serves the console and starts one asynchronous investigation at a time.
-- The **MCP Python SDK** runs a separate local stdio server. Its tools inspect the virtual workspace, advance event windows, retrieve runbook passages, pause processes, quarantine a fixture, and stage recovery.
-- **SQLite** stores each run and its decision log. FTS5 retrieves ranked excerpts from the Markdown runbooks. The runtime checks the protected directories and approved scopes in `runbooks/policy.json`.
-- A **live model** chooses tools from observed evidence. The deterministic reference uses the same MCP tools. Operator approval applies the selective recovery transaction and verifies restored and preserved digests.
-
-The report exercise uses synthetic data in an isolated Linux guest workspace. SQLite stores the audit records and history. The documented API also supports the earlier synthetic replay cases.
-
-## Tests
-
-```powershell
-python -m pip install pytest
+```bash
+python -m pip install -r requirements-dev.txt numpy
 python -m pytest -q
 ```
 
-The suite exercises the local MCP transport, retrieval, normal and ambiguous classification, incident containment, scanner handoff, and verified selective recovery.
+The tests use scripted responses and test doubles. On Windows, set `FORKOS_TEST_WSL=Ubuntu` to include the Linux guest tests.

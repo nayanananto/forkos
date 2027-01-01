@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 322" width="960" height="322" role="img" aria-labelledby="title desc">
+  <title id="title">Memory use in three paired Linux trials</title>
+  <desc id="desc">Median workload memory in the last five windows in MiB. Adaptive versus adaptive with Qwen. Trial 1, 590 versus 586. Trial 2, 591 versus 153. Trial 3, 591 versus 583. Only the assisted controller in trial 2 met the 310 MiB target.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; font-size: 17px; fill: #263f5d }
+    .group { font-weight: 600 }
+    .value { font-weight: 600; font-variant-numeric: tabular-nums }
+    .base { fill: #607ba5 }
+    .agent { fill: #098375 }
+  </style>
+  <rect x="1" y="1" width="958" height="320" rx="18" fill="#f6f9fc" stroke="#d8e2ee"/>
+  <text x="32" y="43" style="font-weight:700;font-size:22px;fill:#102d48">Workload memory (MiB)</text>
+  <rect class="base" x="560" y="30" width="16" height="14" rx="3"/>
+  <text x="586" y="43">Adaptive</text>
+  <rect class="agent" x="700" y="30" width="16" height="14" rx="3"/>
+  <text x="726" y="43">Adaptive + Qwen 14B</text>
+  <path d="M32 62 H928" stroke="#d8e2ee"/>
+  <text x="490" y="92" text-anchor="middle" style="font-weight:600;fill:#9b4711">310 MiB limit</text>
+  <!-- All bars start at zero. Each MiB is 1.2 units wide. -->
+  <g transform="translate(118 108)">
+    <text class="group" x="-86" y="27">Trial 1</text>
+    <rect class="base" width="708" height="18" rx="4"/>
+    <rect class="agent" y="24" width="703.2" height="18" rx="4"/>
+    <text class="value" x="720" y="15">590</text>
+    <text class="value" x="715.2" y="39">586</text>
+  </g>
+  <g transform="translate(118 176)">
+    <text class="group" x="-86" y="27">Trial 2</text>
+    <rect class="base" width="709.2" height="18" rx="4"/>
+    <rect class="agent" y="24" width="183.6" height="18" rx="4"/>
+    <text class="value" x="721.2" y="15">591</text>
+    <text class="value" x="195.6" y="39" style="fill:#08675c">153</text>
+  </g>
+  <g transform="translate(118 244)">
+    <text class="group" x="-86" y="27">Trial 3</text>
+    <rect class="base" width="709.2" height="18" rx="4"/>
+    <rect class="agent" y="24" width="699.6" height="18" rx="4"/>
+    <text class="value" x="721.2" y="15">591</text>
+    <text class="value" x="711.6" y="39">583</text>
+  </g>
+  <path d="M490 100 V299" stroke="#f6f9fc" stroke-width="5"/>
+  <path d="M490 100 V299" stroke="#ad551b" stroke-width="2.5" stroke-dasharray="5 4"/>
+</svg>

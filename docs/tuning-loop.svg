@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 264" width="960" height="264" role="img" aria-labelledby="title desc">
+  <title id="title">How ForkOS tests a change</title>
+  <desc id="desc">Measure the workload, use the goal and relevant documentation to propose a change, apply it through MCP, and check whether to keep or restore the settings. The next decision uses the measured outcome.</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; text-anchor: middle; fill: #435974; font-size: 17px }
+      .label { font-weight: 700; font-size: 21px; fill: #102d48 }
+      .icon { stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; fill: none }
+    </style>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#537596" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="958" height="262" rx="18" fill="#f6f9fc" stroke="#d8e2ee"/>
+  <g fill="none" stroke="#537596" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M174 57 H303"/>
+    <path d="M412 57 H541"/>
+    <path d="M650 57 H779"/>
+    <path d="M837 184 V207 Q837 221 823 221 H137 Q123 221 123 207 V186"/>
+  </g>
+  <g transform="translate(123 57)">
+    <rect x="-33" y="-33" width="66" height="66" rx="18" fill="#e0ecff"/>
+    <path class="icon" stroke="#225bc7" d="M-19 0 H-10 L-4 -14 L4 14 L10 0 H19"/>
+    <text class="label" y="63">Measure</text>
+    <text y="89">Track CPU, memory</text>
+    <text y="111">and performance</text>
+  </g>
+  <g transform="translate(361 57)">
+    <rect x="-33" y="-33" width="66" height="66" rx="18" fill="#ebe6ff"/>
+    <g class="icon" stroke="#6741b6">
+      <path d="M-15 -17 H3 L12 -8 V-4 M3 -17 V-8 H12 M-15 -17 V16 H-2 M-8 -4 H1 M-8 3 H-3"/>
+      <path d="M11 0 Q12 9 20 10 Q12 11 11 20 Q10 11 2 10 Q10 9 11 0Z"/>
+    </g>
+    <text class="label" y="63">LLM + RAG</text>
+    <text y="89">Use goals and docs</text>
+    <text y="111">to propose a change</text>
+  </g>
+  <g transform="translate(599 57)">
+    <rect x="-33" y="-33" width="66" height="66" rx="18" fill="#e0ecff"/>
+    <g class="icon" stroke="#225bc7">
+      <path d="M-17 -11 H17 M-17 0 H17 M-17 11 H17"/>
+      <g fill="#e0ecff"><circle cx="-6" cy="-11" r="4"/><circle cx="8" cy="0" r="4"/><circle cx="-1" cy="11" r="4"/></g>
+    </g>
+    <text class="label" y="63">MCP tools</text>
+    <text y="89">Apply validated</text>
+    <text y="111">settings on Linux</text>
+  </g>
+  <g transform="translate(837 57)">
+    <rect x="-33" y="-33" width="66" height="66" rx="18" fill="#d6f3ec"/>
+    <g class="icon" stroke="#087366"><circle r="16"/><path d="M-8 0 L-2 6 L9 -6"/></g>
+    <text class="label" y="63">Verify</text>
+    <text y="89">Keep the change</text>
+    <text y="111">or roll it back</text>
+  </g>
+  <rect x="265" y="201" width="430" height="40" rx="20" fill="#e5edf8"/>
+  <text x="480" y="227" style="font-weight:600;fill:#25466b">Use measured results for the next decision</text>
+</svg>

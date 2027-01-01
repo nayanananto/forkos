@@ -1,6 +1,21 @@
 # Performance harness
 
-Start the console using the [README](README.md), then open **Performance lab**. Choose Linux resources, a search replica or a live 3D workload.
+The Performance Lab runs on port 8766 in the main ForkOS console. The [live dashboard](LIVE.md) on port 8770 is a separate application for testing several services together.
+
+## Start the Performance Lab
+
+From the repository root, use Python 3.10 or newer. On Linux, start with the scripted planner and no API calls.
+
+```bash
+python -m pip install -r requirements.txt
+python -m forkos --guest-local --port 8766 --scripted-only
+```
+
+On Windows, replace `--guest-local` with `--wsl-distro Ubuntu`. Omit both guest options for a host-only search replica with sample data. To use the live planner, omit `--scripted-only` and configure the model API as described in the [console setup](GUEST_DESIGN.md#run-the-guest-demo).
+
+Open the [Performance Lab](http://127.0.0.1:8766/performance). Choose **Scripted reference** and clear **Read web docs** for an offline test. Start with **High RAM** and **Targets are met**. Inspect **Agent context** for the goal, source links and earlier measurements. The **Activity timeline** separates decisions from tool calls. **Export task log** downloads the run as JSON.
+
+For continuous operation, select **I stop monitoring**, **Balanced** and **20** requests/s. After monitoring begins, select **Switch to 60 req/s**. The controller checks the current settings against the new load. Use **Stop** to end the replica.
 
 ## Linux resources
 
@@ -8,7 +23,14 @@ Use `--wsl-distro Ubuntu` or `--guest-local`. Open [Linux resources](http://127.
 
 **Inspect a running process** measures CPU, busiest thread (up to 256 threads), resident memory, storage reads and writes. CPU percentages use one logical CPU as 100%. Core loads, optional GPU busy counters and Linux [pressure stall information](https://docs.kernel.org/accounting/psi.html) provide context. High device load alone does not establish the cause of an app slowdown. Unavailable sensors remain unknown. This view covers Linux processes, excluding games on the Windows host.
 
-**Tune a workload** requires a systemd user manager with delegated [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) CPU and memory controllers in the standard user app slice. The gzip and SHA-256 demos process a continuous stream from /dev/zero and discard output. They run only during a task. Start with a 75% CPU ceiling, 256 MiB memory target and 5 MiB/s minimum input. Switch to **I stop monitoring** to keep the selected workload under supervision. Stop the task from the dashboard before closing the server.
+**Tune a workload** requires a systemd user manager with delegated [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) CPU and memory controllers in the standard user app slice. On a fresh WSL start, check that the user manager is ready before starting a trial. Run these commands inside Ubuntu. The second command briefly creates a user scope and exits.
+
+```bash
+systemctl --user is-system-running --wait
+systemd-run --user --scope --quiet -p CPUWeight=100 -p MemoryAccounting=yes -- /bin/true
+```
+
+The gzip and SHA-256 demos process a continuous stream from /dev/zero and discard output. They run only during a task. Start with a 75% CPU ceiling, 256 MiB memory target and 5 MiB/s minimum input. Switch to **I stop monitoring** to keep the selected workload under supervision. Stop the task from the dashboard before closing the server.
 
 To opt in another app, start it in a new dedicated scope in the same Linux distribution and user session. Replace `my-app` with your command and any arguments. Use a unique name with the prefix `forkos-optin-` and 1–32 lowercase letters, digits or hyphens.
 

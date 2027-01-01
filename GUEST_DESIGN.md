@@ -18,6 +18,17 @@ ForkOS runs the dashboard, LLM tool loop, RAG and audit log on the host. A Linux
 
 ## Run the guest demo
 
+This console shares its server with the [Performance Lab](PERFORMANCE.md#start-the-performance-lab). From the repository root, install the dependencies and start the scripted version with a built-in report source.
+
+```bash
+python -m pip install -r requirements.txt
+python -m forkos --guest-local --port 8766 --scripted-only
+```
+
+On Windows, replace `--guest-local` with `--wsl-distro Ubuntu`. For live model calls, omit `--scripted-only` and provide `OPENAI_API_KEY` in the environment or pass a local file with `--env-file`. Use `--model` to select a tool-calling model and `--db` to set the SQLite history path.
+
+### Optional WireMock source
+
 Use an existing Linux guest with Python 3.10 or newer and Java for the WireMock demo. Download the standalone JAR into the scratch work folder, then start from the ForkOS folder. The Windows host reads the JAR path and resolves it in the guest. [WireMock standalone documentation](https://wiremock.org/docs/standalone/java-jar/)
 
 ```powershell
@@ -30,6 +41,12 @@ On Linux, use `--guest-local` to launch the workers. The guest creates a fresh w
 Open [ForkOS Linux guest console](http://127.0.0.1:8766/). Verify the Linux kernel, the six worker PIDs, and the simulator name in **Live workspace**. Select **Live LLM** to let the model investigate, or **Scripted reference** to run the same exercise without API calls.
 
 If the guest restarts during an unfinished exercise, ForkOS keeps its audit log and marks the exercise for review. A fresh injection creates a new owned worker in the new guest session.
+
+### Review an incident
+
+Once the six job counters advance, use **Run blind test** or choose a named report fault. Open **Inspect data** in **Activity timeline** for the evidence behind a tool call. Check the proposed repairs under **Recovery plan** and approve restoration when appropriate. Inspect **Files & quarantine** and **History & export** after the run.
+
+The console saves a readable `forkos-<run-id>.txt` in the `incident-logs` directory beside its SQLite database. Set `--incident-log-dir` to change the destination. Each report records findings, tool results, decisions and recovery checks.
 
 ## File-first report exercise
 
